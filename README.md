@@ -52,7 +52,7 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 - Node.js (v14 or higher)
 - npm (v6 or higher)
 
-### Setup
+### Quick Start
 
 1. Clone the repository:
 ```bash
@@ -60,13 +60,40 @@ git clone https://github.com/yourusername/lockstep-chat.git
 cd lockstep-chat
 ```
 
-2. Install server dependencies:
+2. Run the application with a single command:
+
+**macOS/Linux:**
+```bash
+./start.sh
+```
+
+**Windows:**
+```batch
+start.bat
+```
+
+**Cross-platform (Node.js):**
+```bash
+node start.js
+```
+
+The startup script will:
+- Check for Node.js installation
+- Install dependencies automatically if needed
+- Start both server and client
+- Open your browser to the application
+
+### Manual Setup
+
+If you prefer to run components separately:
+
+1. Install server dependencies:
 ```bash
 cd server
 npm install
 ```
 
-3. Install client dependencies:
+2. Install client dependencies:
 ```bash
 cd ../client
 npm install
@@ -75,6 +102,15 @@ npm install
 ## Usage
 
 ### Starting the Application
+
+#### Using Startup Scripts (Recommended)
+
+Simply run the appropriate startup script for your platform:
+- `./start.sh` (macOS/Linux)
+- `start.bat` (Windows)
+- `node start.js` (Cross-platform)
+
+#### Manual Start
 
 1. Start the server:
 ```bash
@@ -187,7 +223,11 @@ lockstep-chat/
 ├── server/                      # Node.js backend
 │   ├── server.js               # WebSocket relay server
 │   └── package.json            # Server dependencies
+├── start.sh                     # Startup script (macOS/Linux)
+├── start.bat                    # Startup script (Windows)
+├── start.js                     # Startup script (Node.js)
 ├── README.md                    # This file
+├── LICENSE                      # MIT License
 └── WARP.md                     # Development guidelines
 ```
 

@@ -1,7 +1,7 @@
 /* global BigInt */
 import React, { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
-import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaDoorOpen, FaPlay } from 'react-icons/fa';
+import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
 import './App.css';
 
 // J-PAKE Protocol Implementation
@@ -669,16 +669,12 @@ function App() {
                   <span>{participants.join(', ')}</span>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                <div className="encryption-status">
-                  <FaShieldAlt style={{ marginRight: '0.25rem' }} />
-                  End-to-End Encrypted
-                </div>
-                <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
-                  width: 'auto',
-                  padding: '0.5rem 1rem'
-                }}>
-                  Disconnect
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <button className="icon-btn encryption-indicator" title="End-to-End Encrypted" disabled>
+                  <FaShieldAlt />
+                </button>
+                <button onClick={handleDisconnect} className="icon-btn btn-danger" title="Disconnect">
+                  <FaSignOutAlt />
                 </button>
               </div>
             </div>
@@ -756,12 +752,11 @@ function App() {
               ))}
             </div>
             
-            <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
-              marginTop: '1.5rem' 
-            }}>
-              <FaDoorOpen style={{ marginRight: '0.5rem' }} />
-              Leave Room
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.5rem' }}>
+              <button onClick={handleDisconnect} className="icon-btn btn-danger" title="Leave Room">
+                <FaSignOutAlt />
+              </button>
+            </div>
           </div>
         )}
       </div>

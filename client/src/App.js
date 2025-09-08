@@ -4,12 +4,12 @@ import io from 'socket.io-client';
 import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
 import './App.css';
 
-// J-PAKE Protocol Implementation
+// J-PAKE Protocol
 class JPAKEProtocol {
   constructor(password) {
     this.password = password;
     
-    // Safe prime parameters (2048-bit)
+    // 2048-bit safe prime (RFC 3526 Group 14)
     this.p = BigInt('0x' +
       'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1' +
       '29024E088A67CC74020BBEA63B139B22514A08798E3404DD' +
@@ -26,7 +26,6 @@ class JPAKEProtocol {
     this.q = (this.p - 1n) / 2n;
     this.g = 2n;
     
-    // Protocol state
     this.x1 = null;
     this.x2 = null;
     this.g1 = null;
@@ -119,7 +118,6 @@ class JPAKEProtocol {
     this.peerG1 = BigInt('0x' + peerData.g1);
     this.peerG2 = BigInt('0x' + peerData.g2);
     
-    // Verify ZKPs
     if (!this.verifyZKP(this.g, this.peerG1, peerData.zkp1)) {
       throw new Error('Round 1 ZKP1 verification failed');
     }
@@ -131,34 +129,26 @@ class JPAKEProtocol {
   }
 
   generateRound2() {
-    // Check for null values
     if (!this.g1 || !this.peerG1 || !this.peerG2 || !this.x2) {
       throw new Error('Required values not initialized for Round 2');
     }
     
-    // Calculate combined values according to RFC 8236
-    // For Alice: combined = g1*g3*g4 where g1,g2 are hers and g3,g4 are Bob's
-    // For Bob: combined = g1*g2*g3 where g3,g4 are his and g1,g2 are Alice's
-    // In our notation: g1,g2 are ours, peerG1,peerG2 are theirs
-    // So our combined = g1 * peerG1 * peerG2
+    // Combined generator: g1 * peerG1 * peerG2
     const combined = (this.g1 * this.peerG1 * this.peerG2) % this.p;
     
-    // Calculate s from password
+    // Password to scalar
     const passwordBytes = new TextEncoder().encode(this.password);
     let s = 0n;
     for (let i = 0; i < passwordBytes.length; i++) {
       s = (s * 256n + BigInt(passwordBytes[i])) % this.q;
     }
     
-    // Calculate x2*s
     const x2s = (this.x2 * s) % this.q;
     
-    // According to RFC 8236, A = (g1*g3*g4)^(x2*s)
-    // But actually the RFC says A = g^(x2*s) * (g1*g3*g4)^x2
-    // Let's implement it correctly
+    // A = combined^(x2*s)
     const A = this.modPow(combined, x2s, this.p);
     
-    // Generate ZKP for x2*s with generator = combined
+    // ZKP with combined as generator
     const zkpA = this.generateZKP(x2s, combined, A);
     
     this.g3 = combined;
@@ -173,90 +163,48 @@ class JPAKEProtocol {
   async processRound2(peerData) {
     this.peerG4 = BigInt('0x' + peerData.A);
     
-    // For verification, we need to use the same combined value the peer used
-    // The peer used: their_g1 * our_g1 * our_g2
-    // Which from our perspective is: peerG1 * g1 * g2
+    // Peer's combined generator: peerG1 * g1 * g2
     const peerCombined = (this.peerG1 * this.g1 * this.g2) % this.p;
     
-    // Verify Round 2 ZKP using the peer's combined value as generator
     if (!this.verifyZKP(peerCombined, this.peerG4, peerData.zkpA)) {
       throw new Error('Round 2 ZKP verification failed');
     }
     
-    // Store the peer's combined value
     this.peerG3 = peerCombined;
     
-    // Calculate session key
     return await this.calculateSessionKey();
   }
 
   async calculateSessionKey() {
-    // According to RFC 8236 lines 309-311:
-    // Alice computes Ka = (B / g4^(x2*s))^x2
-    // Bob computes Kb = (A / g2^(x4*s))^x4
-    // Both should get K = g^((x1+x3)*x2*x4*s)
+    // Compute shared secret K
     
-    // Calculate s from password
+    // Password to scalar
     const passwordBytes = new TextEncoder().encode(this.password);
     let s = 0n;
     for (let i = 0; i < passwordBytes.length; i++) {
       s = (s * 256n + BigInt(passwordBytes[i])) % this.q;
     }
     
-    // We need to adjust our calculation based on the RFC formula
-    // peerG4 is either A or B from the peer
-    // We need to remove the extra factor
-    
-    // For Alice receiving B: Ka = (B / g4^(x2*s))^x2
-    // For Bob receiving A: Kb = (A / g2^(x4*s))^x4
-    
-    // The issue is we need to know who we are (Alice or Bob)
-    // We can determine this by checking which combined value we used
-    // If our combined = g1 * peerG1 * peerG2, we generated A
-    // If our combined = peerG1 * g1 * g2, we generated B
-    
-    // Actually, let's use a different approach
-    // Since A = (g1*g3*g4)^(x2*s) and B = (g1*g2*g3)^(x4*s)
-    // The shared part is (g1*g3) raised to (x2*x4*s)
-    
-    // Calculate the shared base g1*g3 (which both parties have)
-    // const sharedBase = (this.g1 * this.peerG1) % this.p; // Unused for now
-    
-    // Now we need to compute sharedBase^(x2*x4*s)
-    // We have peerG4 which includes the peer's exponent
-    // But the bases are different
-    
-    // Let's try a different approach: compute the correction factor
-    // The difference between combined values is in g2 vs g4
     const x2s = (this.x2 * s) % this.q;
     
-    // Compute the correction factor: we need to divide out the extra terms
-    // If we sent A, we need to divide out g4^(x2*s) from B
-    // If we sent B, we need to divide out g2^(x4*s) from A
-    
-    // Let's identify our role: if our g2 < peerG2, we're "Alice"
+    // Determine role for key derivation
     const weAreAlice = this.g2 < this.peerG2;
     
     let k;
     if (weAreAlice) {
-      // We're Alice, we sent A, received B
-      // Ka = (B / g4^(x2*s))^x2 where g4 = peerG2
+      // Ka = (B / peerG2^(x2*s))^x2
       const divisor = this.modPow(this.peerG2, x2s, this.p);
       const divisorInv = this.modInverse(divisor, this.p);
       const adjusted = (this.peerG4 * divisorInv) % this.p;
       k = this.modPow(adjusted, this.x2, this.p);
     } else {
-      // We're Bob, we sent B, received A
-      // Kb = (A / g2^(x4*s))^x4 where g2 = peerG2
-      // But we have x2 not x4, so we need to adjust
-      // Actually both use x2 for their own calculation
+      // Kb = (A / peerG2^(x2*s))^x2
       const divisor = this.modPow(this.peerG2, x2s, this.p);
       const divisorInv = this.modInverse(divisor, this.p);
       const adjusted = (this.peerG4 * divisorInv) % this.p;
       k = this.modPow(adjusted, this.x2, this.p);
     }
     
-    // Derive AES key from k
     this.sessionKey = await this.deriveKey(k);
     return this.sessionKey;
   }
@@ -305,7 +253,6 @@ class JPAKEProtocol {
       data
     );
     
-    // Combine IV and ciphertext
     const combined = new Uint8Array(iv.length + encrypted.byteLength);
     combined.set(iv, 0);
     combined.set(new Uint8Array(encrypted), iv.length);
@@ -339,7 +286,6 @@ class JPAKEProtocol {
   }
 }
 
-// Main App Component
 function App() {
   const [username, setUsername] = useState('');
   const [roomId, setRoomId] = useState('');
@@ -354,16 +300,13 @@ function App() {
   const [keyEstablished, setKeyEstablished] = useState(false);
   const [protocolState, setProtocolState] = useState('waiting');
   const [logs, setLogs] = useState([]);
-  // const [isInitiator, setIsInitiator] = useState(false); // Unused currently
   const [theme, setTheme] = useState('light');
   
-  // Theme management
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('theme', theme);
   }, [theme]);
   
-  // Load saved theme on mount
   useEffect(() => {
     const savedTheme = localStorage.getItem('theme') || 'light';
     setTheme(savedTheme);
@@ -380,7 +323,6 @@ function App() {
     console.log(`[${type}] ${message}`);
   }, []);
 
-  // Handle joining room
   const handleJoin = () => {
     if (!username || !roomId || !password) {
       addLog('Please fill in all fields', 'error');
@@ -389,21 +331,17 @@ function App() {
 
     addLog('Connecting to server...', 'info');
     
-    // Create socket connection only when joining
     const newSocket = io('http://localhost:3001', {
       transports: ['websocket'],
       reconnection: false
     });
 
-    // Store jpake instance reference for handlers
     let jpakeRef = null;
 
-    // Set up socket event handlers
     newSocket.on('connect', () => {
       addLog('Connected to server', 'success');
       setConnected(true);
       
-      // Join room immediately after connection
       addLog(`Joining room: ${roomId}`, 'info');
       newSocket.emit('join_room', { roomId, username });
     });
@@ -435,15 +373,12 @@ function App() {
       addLog('Both parties present. Starting J-PAKE protocol...', 'success');
       setProtocolState('ready');
       
-      // Initialize J-PAKE and start protocol
       const jpakeInstance = new JPAKEProtocol(password);
       setJpake(jpakeInstance);
-      jpakeRef = jpakeInstance; // Store reference for handlers
+      jpakeRef = jpakeInstance;
       
-      // Only the initiator (first to join) starts the protocol
       if (data.isInitiator) {
         addLog('You are the protocol initiator (joined first)', 'info');
-        // Delay to ensure both parties have initialized
         setTimeout(() => {
           startJPAKE(newSocket, jpakeInstance);
         }, 500);
@@ -454,13 +389,11 @@ function App() {
     
     newSocket.on('jpake_round1', async (data) => {
       addLog('Received Round 1 data from peer', 'info');
-      // Use the ref if jpake state hasn't updated yet
       handleRound1(newSocket, data, jpakeRef || jpake);
     });
 
     newSocket.on('jpake_round2', async (data) => {
       addLog('Received Round 2 data from peer', 'info');
-      // Use the ref if jpake state hasn't updated yet
       handleRound2(newSocket, data, jpakeRef || jpake);
     });
 
@@ -491,9 +424,7 @@ function App() {
     setSocket(newSocket);
   };
 
-  // Start J-PAKE protocol
   const startJPAKE = (sock, jpakeInstance) => {
-    // Don't check protocol state here - we're explicitly being called to start
     try {
       addLog('Generating Round 1 data...', 'info');
       const round1Data = jpakeInstance.generateRound1();
@@ -506,9 +437,7 @@ function App() {
     }
   };
 
-  // Handle incoming Round 1
   const handleRound1 = async (sock, data, jpakeInstance) => {
-    // Use passed instance or fall back to state
     const jpakeToUse = jpakeInstance || jpake;
     if (!jpakeToUse) {
       addLog('J-PAKE not initialized', 'error');
@@ -516,23 +445,19 @@ function App() {
     }
 
     try {
-      // First, always generate our own Round 1 if we haven't already
       if (!jpakeToUse.g1 || !jpakeToUse.g2) {
         addLog('Generating own Round 1 data first...', 'info');
         const round1Data = jpakeToUse.generateRound1();
         
-        // Send our Round 1 immediately
         addLog('Sending Round 1 data to peer', 'info');
         sock.emit('jpake_round1', round1Data);
         setProtocolState('round1_sent');
       }
       
-      // Process peer's Round 1 data
       addLog('Processing peer Round 1 data...', 'info');
       jpakeToUse.processRound1(data);
       addLog('Round 1 data verified successfully', 'success');
       
-      // Generate and send Round 2
       addLog('Generating Round 2 data...', 'info');
       const round2Data = jpakeToUse.generateRound2();
       
@@ -544,9 +469,7 @@ function App() {
     }
   };
 
-  // Handle incoming Round 2
   const handleRound2 = async (sock, data, jpakeInstance) => {
-    // Use passed instance or fall back to state
     const jpakeToUse = jpakeInstance || jpake;
     if (!jpakeToUse) {
       addLog('J-PAKE not initialized', 'error');
@@ -554,7 +477,6 @@ function App() {
     }
 
     try {
-      // Process peer's Round 2 data and derive session key
       await jpakeToUse.processRound2(data);
       addLog('Round 2 data verified successfully', 'success');
       addLog('Session key established!', 'success');
@@ -562,15 +484,11 @@ function App() {
       setKeyEstablished(true);
       setProtocolState('complete');
       
-      // Optional: Send confirmation message (commented out for production)
-      // const testMessage = await jpakeToUse.encrypt('Key establishment successful!');
-      // sock.emit('secure_message', { message: testMessage });
     } catch (err) {
       addLog(`Round 2 processing failed: ${err.message}`, 'error');
     }
   };
 
-  // Send encrypted message
   const sendMessage = async () => {
     if (!inputMessage || !jpake || !keyEstablished) return;
 
@@ -591,7 +509,6 @@ function App() {
     }
   };
 
-  // Disconnect and cleanup
   const handleDisconnect = () => {
     if (socket) {
       socket.disconnect();
@@ -659,7 +576,6 @@ function App() {
             </button>
           </div>
         ) : keyEstablished ? (
-          // Chat Interface
           <div className="chat-container">
             <div className="chat-header">
               <div className="chat-info">
@@ -710,7 +626,6 @@ function App() {
             </div>
           </div>
         ) : (
-          // Protocol Status
           <div className="protocol-container">
             <h2 className="protocol-title">J-PAKE Protocol Status</h2>
             

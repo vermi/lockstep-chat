@@ -25,8 +25,8 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 │   Client A   │◄────────┤    Server    ├────────►│   Client B   │
 │   (React)    │         │  (Node.js)   │         │   (React)    │
 └──────────────┘         └──────────────┘         └──────────────┘
-       │                                                   │
-       │                                                   │
+       │                                                  │
+       │                                                  │
        └───────────── E2E Encrypted Channel ──────────────┘
                     (Established via J-PAKE)
 ```

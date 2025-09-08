@@ -2,6 +2,18 @@
 
 A secure, end-to-end encrypted messaging application implementing the J-PAKE (Password Authenticated Key Exchange by Juggling) protocol for cryptographically secure communication without prior key distribution.
 
+## Academic Context
+
+This project was developed as an academic exercise for **CYBS 5041: Applied Cryptography** at New Mexico Institute of Mining and Technology (New Mexico Tech) in Fall 2024. The implementation demonstrates practical application of advanced cryptographic protocols in a real-world context, serving both as a learning tool and a reference implementation for secure password-authenticated key exchange.
+
+### Educational Objectives
+
+- Practical implementation of the J-PAKE protocol (RFC 8236)
+- Understanding of zero-knowledge proofs in cryptographic systems
+- Experience with end-to-end encryption in distributed systems
+- Application of secure key derivation functions (Argon2id)
+- Integration of cryptographic primitives with modern web technologies
+
 ## Overview
 
 Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RFC 8236) in a real-world messaging application. The system ensures that messages are end-to-end encrypted, with the server acting solely as a relay without access to passwords, session keys, or message content.
@@ -333,6 +345,27 @@ MIT License - see LICENSE file for details
 - WebSocket-based real-time communication
 - React-based UI with theme support
 
+## Citation
+
+If you use this implementation in your research, teaching, or projects, please cite it as follows:
+
+```bibtex
+@software{vermillion2024lockstep,
+  author       = {Vermillion, Justin},
+  title        = {Lockstep Chat: A J-PAKE Secure Messaging Application},
+  year         = {2024},
+  month        = {December},
+  institution  = {New Mexico Institute of Mining and Technology},
+  course       = {CYBS 5041: Applied Cryptography},
+  url          = {https://github.com/yourusername/lockstep-chat},
+  note         = {Academic project implementing J-PAKE protocol with enhanced security features}
+}
+```
+
+### Alternative Citation Format (ACM Style)
+
+Justin Vermillion. 2024. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from https://github.com/yourusername/lockstep-chat
+
 ## References
 
 - [RFC 8236: J-PAKE: Password-Authenticated Key Exchange by Juggling](https://datatracker.ietf.org/doc/html/rfc8236)
@@ -346,4 +379,6 @@ For issues, questions, or suggestions, please open an issue on GitHub.
 
 ---
 
-**Disclaimer**: This implementation is for educational and demonstration purposes. For production use, consider additional security measures and professional cryptographic review.
+**Academic Disclaimer**: This implementation was created as an educational project for CYBS 5041 at New Mexico Tech. While it demonstrates proper cryptographic principles and includes security enhancements, it is intended primarily for learning and demonstration purposes. For production use, consider additional security measures, professional cryptographic review, and compliance with relevant security standards.
+
+**Research and Educational Use**: This project is available for academic and research purposes. Students and educators are encouraged to use this implementation to study J-PAKE protocol mechanics, cryptographic implementation practices, and secure communication system design.

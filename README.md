@@ -1,0 +1,272 @@
+# Lockstep Chat
+
+A secure, end-to-end encrypted messaging application implementing the J-PAKE (Password Authenticated Key Exchange by Juggling) protocol for cryptographically secure communication without prior key distribution.
+
+## Overview
+
+Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RFC 8236) in a real-world messaging application. The system ensures that messages are end-to-end encrypted, with the server acting solely as a relay without access to passwords, session keys, or message content.
+
+## Features
+
+- **Password-Authenticated Key Exchange**: Secure key establishment using only a shared password
+- **End-to-End Encryption**: Messages encrypted with AES-256-GCM using derived session keys
+- **Zero-Knowledge Proofs**: Schnorr proofs prevent man-in-the-middle attacks
+- **Perfect Forward Secrecy**: Each session generates unique ephemeral keys
+- **Real-time Communication**: WebSocket-based messaging with Socket.IO
+- **Modern UI**: Responsive design with light/dark theme support
+- **Privacy by Design**: Server has zero knowledge of passwords or message content
+
+## Architecture
+
+### System Components
+
+```
+┌──────────────┐         ┌──────────────┐         ┌──────────────┐
+│   Client A   │◄────────┤    Server    ├────────►│   Client B   │
+│   (React)    │         │  (Node.js)   │         │   (React)    │
+└──────────────┘         └──────────────┘         └──────────────┘
+       │                                                   │
+       │                                                   │
+       └───────────── E2E Encrypted Channel ──────────────┘
+                    (Established via J-PAKE)
+```
+
+### Technology Stack
+
+**Frontend**
+- React 18.2.0
+- Socket.IO Client 4.6.0
+- React Icons 5.3.0
+- Modern CSS with CSS Variables
+
+**Backend**
+- Node.js
+- Express 4.18.2
+- Socket.IO 4.6.0
+- CORS middleware
+
+## Installation
+
+### Prerequisites
+
+- Node.js (v14 or higher)
+- npm (v6 or higher)
+
+### Setup
+
+1. Clone the repository:
+```bash
+git clone https://github.com/yourusername/lockstep-chat.git
+cd lockstep-chat
+```
+
+2. Install server dependencies:
+```bash
+cd server
+npm install
+```
+
+3. Install client dependencies:
+```bash
+cd ../client
+npm install
+```
+
+## Usage
+
+### Starting the Application
+
+1. Start the server:
+```bash
+cd server
+npm start
+```
+The server will run on `http://localhost:3001`
+
+2. Start the client (in a new terminal):
+```bash
+cd client
+npm start
+```
+The client will open at `http://localhost:3000`
+
+### Establishing Secure Communication
+
+1. Open two browser windows at `http://localhost:3000`
+2. Enter the following in both windows:
+   - **Username**: Unique identifier for each participant
+   - **Room ID**: Same room identifier for both participants
+   - **Shared Password**: Same password (this is never transmitted)
+3. Click "Join Room" in both windows
+4. The J-PAKE protocol will automatically establish a secure session
+5. Once connected, messages are end-to-end encrypted
+
+## Cryptographic Implementation
+
+### J-PAKE Protocol Flow
+
+The implementation follows RFC 8236 specification:
+
+#### Round 1
+1. Each party generates random exponents `x1`, `x2`
+2. Computes `g1 = g^x1` and `g2 = g^x2`
+3. Generates Schnorr zero-knowledge proofs for `x1` and `x2`
+4. Exchanges `g1`, `g2` and proofs
+
+#### Round 2
+1. Each party computes a combined generator
+2. Derives value `A` or `B` using password-derived scalar `s`
+3. Generates zero-knowledge proof for the combined exponent
+4. Exchanges computed values and proofs
+
+#### Key Derivation
+1. Both parties compute the shared secret `K`
+2. Session key derived using SHA-256: `key = SHA256("JPAKE_KEY_" || K)`
+3. AES-256-GCM encryption established using the session key
+
+### Security Parameters
+
+- **Prime Group**: 2048-bit safe prime (RFC 3526 Group 14)
+- **Generator**: g = 2
+- **Hash Function**: SHA-256 for key derivation
+- **Encryption**: AES-256-GCM with 96-bit nonces
+- **Zero-Knowledge Proofs**: Schnorr proofs with custom hash function
+
+### Security Properties
+
+1. **Mutual Authentication**: Both parties prove knowledge of the shared password
+2. **Forward Secrecy**: Compromise of long-term secrets doesn't affect past sessions
+3. **Resistance to Dictionary Attacks**: Online attacks only; offline attacks prevented
+4. **No PKI Required**: No certificates or pre-shared keys needed
+
+## API Reference
+
+### WebSocket Events
+
+#### Client → Server
+
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `join_room` | `{roomId, username}` | Join a room |
+| `jpake_round1` | Round 1 data | J-PAKE round 1 exchange |
+| `jpake_round2` | Round 2 data | J-PAKE round 2 exchange |
+| `secure_message` | `{message}` | Encrypted message |
+
+#### Server → Client
+
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `room_joined` | Room info | Confirmation of room join |
+| `participant_joined` | User info | New participant notification |
+| `participant_left` | User info | Participant departure |
+| `ready_for_protocol` | `{isInitiator}` | Signal to start J-PAKE |
+| `jpake_round1` | Round 1 data | Relay round 1 from peer |
+| `jpake_round2` | Round 2 data | Relay round 2 from peer |
+| `secure_message` | `{sender, message}` | Relay encrypted message |
+
+### REST Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/status` | Server status and statistics |
+| GET | `/api/rooms` | List active rooms (debugging) |
+
+## Project Structure
+
+```
+lockstep-chat/
+├── client/                      # React frontend
+│   ├── public/
+│   │   ├── index.html          # HTML template
+│   │   └── favicon.ico         # Application icon
+│   ├── src/
+│   │   ├── App.js              # Main component with J-PAKE
+│   │   ├── App.css             # Styles with theme support
+│   │   └── index.js            # React entry point
+│   └── package.json            # Client dependencies
+├── server/                      # Node.js backend
+│   ├── server.js               # WebSocket relay server
+│   └── package.json            # Server dependencies
+├── README.md                    # This file
+└── WARP.md                     # Development guidelines
+```
+
+## Development
+
+### Running Tests
+
+```bash
+cd client
+npm test
+```
+
+### Building for Production
+
+```bash
+cd client
+npm run build
+```
+
+### Environment Variables
+
+Server configuration:
+- `PORT`: Server port (default: 3001)
+
+## Security Considerations
+
+### Production Deployment
+
+1. **HTTPS Required**: Always use TLS in production
+2. **Password Requirements**: Enforce strong password policies
+3. **Rate Limiting**: Implement rate limiting to prevent brute force
+4. **Input Validation**: Validate all inputs on both client and server
+5. **Content Security Policy**: Implement CSP headers
+
+### Known Limitations
+
+1. **Password Quality**: Security depends on password entropy
+2. **Online Attacks**: Vulnerable to online dictionary attacks
+3. **Side Channels**: JavaScript timing attacks possible
+4. **Browser Security**: Relies on browser's crypto implementation
+
+## Contributing
+
+Contributions are welcome! Please follow these guidelines:
+
+1. Fork the repository
+2. Create a feature branch
+3. Commit your changes
+4. Push to the branch
+5. Open a Pull Request
+
+### Code Style
+
+- ES6+ JavaScript
+- Functional React components with hooks
+- Consistent error handling
+- Comprehensive comments for complex operations
+
+## License
+
+MIT License - see LICENSE file for details
+
+## Acknowledgments
+
+- J-PAKE protocol designed by F. Hao and P. Ryan
+- RFC 8236 specification by F. Hao
+- React team for the excellent framework
+- Socket.IO team for real-time capabilities
+
+## References
+
+- [RFC 8236: J-PAKE: Password-Authenticated Key Exchange by Juggling](https://datatracker.ietf.org/doc/html/rfc8236)
+- [RFC 3526: More Modular Exponential (MODP) Diffie-Hellman groups](https://datatracker.ietf.org/doc/html/rfc3526)
+- [NIST SP 800-38D: Galois/Counter Mode (GCM)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf)
+
+## Support
+
+For issues, questions, or suggestions, please open an issue on GitHub.
+
+---
+
+**Disclaimer**: This implementation is for educational and demonstration purposes. For production use, consider additional security measures and professional cryptographic review.

@@ -25,7 +25,6 @@ function createRoom(roomId) {
     participants: new Map(),
     createdAt: Date.now()
   });
-  console.log(`🏠 Created room: ${roomId}`);
   return rooms.get(roomId);
 }
 
@@ -44,7 +43,7 @@ function addParticipant(roomId, username, socketId) {
     joinedAt: Date.now()
   });
   
-  console.log(`✅ ${username} joined room ${roomId} (${room.participants.size}/2 participants)`);
+  console.log(`[ROOM] ${username} joined ${roomId} (${room.participants.size}/2)`);
   return room;
 }
 
@@ -61,7 +60,6 @@ function removeParticipant(socketId) {
       // Clean up empty rooms
       if (room.participants.size === 0) {
         rooms.delete(roomId);
-        console.log(`🗑️ Deleted empty room: ${roomId}`);
       }
       break;
     }
@@ -76,11 +74,9 @@ function getRoomParticipants(room) {
 
 // Socket.IO connection handling
 io.on('connection', (socket) => {
-  console.log(`🔌 Client connected: ${socket.id}`);
   
   // Handle room joining
   socket.on('join_room', ({ roomId, username }) => {
-    console.log(`📥 Join request: ${username} → ${roomId}`);
     
     // Leave any existing rooms
     const currentRooms = Array.from(socket.rooms);
@@ -110,7 +106,7 @@ io.on('connection', (socket) => {
     
     // If we have exactly 2 participants, notify both to start J-PAKE
     if (room.participants.size === 2) {
-      console.log(`🚀 Room ${roomId} ready for J-PAKE protocol`);
+      console.log(`[PROTOCOL] Room ${roomId} ready`);
       
       // Determine who should initiate (first person to join)
       const participantsList = Array.from(room.participants.entries());
@@ -123,7 +119,6 @@ io.on('connection', (socket) => {
           isInitiator: isInitiator(socketId),
           participantCount: 2
         });
-        console.log(`📢 Notified ${participant.username} (initiator: ${isInitiator(socketId)})`);
       });
     }
   });
@@ -131,44 +126,25 @@ io.on('connection', (socket) => {
   // Handle J-PAKE Round 1
   socket.on('jpake_round1', (data) => {
     const userInfo = getUserFromSocket(socket.id);
-    if (!userInfo) {
-      console.log('❌ Round 1: User not in any room');
-      return;
-    }
-    
-    console.log(`🔐 J-PAKE Round 1 from ${userInfo.username} in room ${userInfo.roomId}`);
-    console.log(`   Data keys: ${Object.keys(data).join(', ')}`);
+    if (!userInfo) return;
     
     // Broadcast to other participant in the room
     socket.to(userInfo.roomId).emit('jpake_round1', data);
-    console.log(`📡 Broadcasted Round 1 to room ${userInfo.roomId}`);
   });
   
   // Handle J-PAKE Round 2
   socket.on('jpake_round2', (data) => {
     const userInfo = getUserFromSocket(socket.id);
-    if (!userInfo) {
-      console.log('❌ Round 2: User not in any room');
-      return;
-    }
-    
-    console.log(`🔐 J-PAKE Round 2 from ${userInfo.username} in room ${userInfo.roomId}`);
-    console.log(`   Data keys: ${Object.keys(data).join(', ')}`);
+    if (!userInfo) return;
     
     // Broadcast to other participant in the room
     socket.to(userInfo.roomId).emit('jpake_round2', data);
-    console.log(`📡 Broadcasted Round 2 to room ${userInfo.roomId}`);
   });
   
   // Handle secure messages
   socket.on('secure_message', (data) => {
     const userInfo = getUserFromSocket(socket.id);
-    if (!userInfo) {
-      console.log('❌ Message: User not in any room');
-      return;
-    }
-    
-    console.log(`💬 Encrypted message from ${userInfo.username} in room ${userInfo.roomId}`);
+    if (!userInfo) return;
     
     // Broadcast to other participant with sender info
     socket.to(userInfo.roomId).emit('secure_message', {
@@ -179,12 +155,10 @@ io.on('connection', (socket) => {
   
   // Handle disconnection
   socket.on('disconnect', () => {
-    console.log(`🔌 Client disconnected: ${socket.id}`);
-    
     const { removedUser, affectedRoom } = removeParticipant(socket.id);
     
     if (removedUser && affectedRoom) {
-      console.log(`👋 ${removedUser.username} left room ${affectedRoom.roomId}`);
+      console.log(`[ROOM] ${removedUser.username} left ${affectedRoom.roomId}`);
       
       // Notify remaining participants
       const participants = getRoomParticipants(affectedRoom.room);
@@ -230,22 +204,6 @@ app.get('/api/rooms', (req, res) => {
 // Start server
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
-  console.log(`
-🚀 J-PAKE Secure Chat Server
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📡 Server: http://localhost:${PORT}
-🔌 WebSocket: ws://localhost:${PORT}
-📊 Status: http://localhost:${PORT}/api/status
-🏠 Rooms: http://localhost:${PORT}/api/rooms
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🔒 Server cannot see:
-   • Passwords
-   • Session keys  
-   • Decrypted messages
-   
-📦 Server only relays:
-   • Encrypted J-PAKE protocol messages
-   • Encrypted chat messages
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  `);
+  console.log(`\n[SERVER] Lockstep Chat Server running on port ${PORT}`);
+  console.log(`[SERVER] WebSocket endpoint: ws://localhost:${PORT}`);
 });

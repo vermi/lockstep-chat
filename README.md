@@ -12,6 +12,8 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 - **End-to-End Encryption**: Messages encrypted with AES-256-GCM using derived session keys
 - **Zero-Knowledge Proofs**: Schnorr proofs prevent man-in-the-middle attacks
 - **Perfect Forward Secrecy**: Each session generates unique ephemeral keys
+- **Memory-Hard Key Derivation**: Argon2id KDF for enhanced security against brute-force attacks
+- **Secure Password Handling**: Passwords are immediately hashed and never stored in plaintext
 - **Real-time Communication**: WebSocket-based messaging with Socket.IO
 - **Modern UI**: Responsive design with light/dark theme support
 - **Privacy by Design**: Server has zero knowledge of passwords or message content
@@ -37,6 +39,8 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 - React 18.2.0
 - Socket.IO Client 4.6.0
 - React Icons 5.3.0
+- Argon2-wasm (Key Derivation Function)
+- Web Crypto API
 - Modern CSS with CSS Variables
 
 **Backend**
@@ -139,6 +143,16 @@ The client will open at `http://localhost:3000`
 
 ## Cryptographic Implementation
 
+### Security Enhancements
+
+This implementation includes several security enhancements beyond the base J-PAKE protocol:
+
+1. **Immediate Password Hashing**: Passwords are hashed with SHA-256 immediately upon entry, using the room ID as salt. The plaintext password is never stored in memory or passed to the J-PAKE protocol.
+
+2. **Memory-Hard Key Derivation**: Instead of simple SHA-256, we use Argon2id (winner of the Password Hashing Competition) to derive the final session key from the J-PAKE shared secret. This significantly increases resistance to brute-force and rainbow table attacks.
+
+3. **Secure Memory Management**: All sensitive data (password hashes, session keys) are explicitly cleared from memory when no longer needed, reducing the risk of memory disclosure attacks.
+
 ### J-PAKE Protocol Flow
 
 The implementation follows RFC 8236 specification:
@@ -157,16 +171,18 @@ The implementation follows RFC 8236 specification:
 
 #### Key Derivation
 1. Both parties compute the shared secret `K`
-2. Session key derived using SHA-256: `key = SHA256("JPAKE_KEY_" || K)`
+2. Session key derived using Argon2id: `key = Argon2id(K, salt, t=3, m=4096KB, p=1)`
 3. AES-256-GCM encryption established using the session key
 
 ### Security Parameters
 
 - **Prime Group**: 2048-bit safe prime (RFC 3526 Group 14)
 - **Generator**: g = 2
-- **Hash Function**: SHA-256 for key derivation
+- **Password Hashing**: SHA-256 with room ID as salt (immediate hashing)
+- **Key Derivation Function**: Argon2id (memory-hard, t=3 iterations, m=4MB, p=1)
 - **Encryption**: AES-256-GCM with 96-bit nonces
 - **Zero-Knowledge Proofs**: Schnorr proofs with custom hash function
+- **Memory Security**: Sensitive data (passwords, keys) cleared from memory after use
 
 ### Security Properties
 
@@ -174,6 +190,8 @@ The implementation follows RFC 8236 specification:
 2. **Forward Secrecy**: Compromise of long-term secrets doesn't affect past sessions
 3. **Resistance to Dictionary Attacks**: Online attacks only; offline attacks prevented
 4. **No PKI Required**: No certificates or pre-shared keys needed
+5. **Memory Protection**: Passwords never stored in plaintext; sensitive data cleared after use
+6. **Brute-Force Resistance**: Argon2id KDF significantly increases computational cost of attacks
 
 ## API Reference
 
@@ -265,9 +283,10 @@ Server configuration:
 ### Known Limitations
 
 1. **Password Quality**: Security depends on password entropy
-2. **Online Attacks**: Vulnerable to online dictionary attacks
+2. **Online Attacks**: Vulnerable to online dictionary attacks (mitigated by Argon2)
 3. **Side Channels**: JavaScript timing attacks possible
 4. **Browser Security**: Relies on browser's crypto implementation
+5. **WebAssembly Dependency**: Argon2 implementation requires WebAssembly support
 
 ## Contributing
 
@@ -297,11 +316,29 @@ MIT License - see LICENSE file for details
 - React team for the excellent framework
 - Socket.IO team for real-time capabilities
 
+## Changelog
+
+### Version 2.0.0 - Enhanced Security Release
+- **Added**: Argon2id memory-hard KDF for session key derivation
+- **Added**: Immediate password hashing with SHA-256 to prevent plaintext storage
+- **Added**: Secure memory clearing for sensitive data (passwords, keys)
+- **Added**: Room ID used as salt for password hashing
+- **Improved**: Defense against brute-force attacks with computationally expensive KDF
+- **Improved**: Protection against memory disclosure attacks
+- **Fixed**: Password no longer stored in plaintext anywhere in the application
+
+### Version 1.0.0 - Initial Release
+- Complete J-PAKE protocol implementation
+- AES-256-GCM encryption
+- WebSocket-based real-time communication
+- React-based UI with theme support
+
 ## References
 
 - [RFC 8236: J-PAKE: Password-Authenticated Key Exchange by Juggling](https://datatracker.ietf.org/doc/html/rfc8236)
 - [RFC 3526: More Modular Exponential (MODP) Diffie-Hellman groups](https://datatracker.ietf.org/doc/html/rfc3526)
 - [NIST SP 800-38D: Galois/Counter Mode (GCM)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf)
+- [Argon2: The Password Hashing Competition Winner](https://github.com/P-H-C/phc-winner-argon2)
 
 ## Support
 

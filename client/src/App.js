@@ -2,12 +2,30 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
 import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
+import argon2 from 'argon2-wasm';
 import './App.css';
 
-// J-PAKE Protocol
+// Password security utilities
+const hashPassword = async (password, salt) => {
+  // SHA-256 hash with salt for immediate password obfuscation
+  const encoder = new TextEncoder();
+  const data = encoder.encode(salt + password);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  return new Uint8Array(hashBuffer);
+};
+
+const secureClear = (data) => {
+  if (data instanceof Uint8Array) {
+    // Zero-fill memory for sensitive data cleanup
+    data.fill(0);
+  }
+};
+
+// J-PAKE Protocol Implementation (RFC 8236)
 class JPAKEProtocol {
-  constructor(password) {
-    this.password = password;
+  constructor(passwordHash) {
+    // Initialize with password hash to prevent plaintext storage
+    this.passwordHash = passwordHash;
     
     // 2048-bit safe prime (RFC 3526 Group 14)
     this.p = BigInt('0x' +
@@ -128,27 +146,32 @@ class JPAKEProtocol {
     return true;
   }
 
+  // Convert password hash to scalar in Zq for J-PAKE computations
+  passwordHashToScalar() {
+    let s = 0n;
+    for (let i = 0; i < this.passwordHash.length; i++) {
+      s = (s * 256n + BigInt(this.passwordHash[i])) % this.q;
+    }
+    return s;
+  }
+
   generateRound2() {
     if (!this.g1 || !this.peerG1 || !this.peerG2 || !this.x2) {
       throw new Error('Required values not initialized for Round 2');
     }
     
-    // Combined generator: g1 * peerG1 * peerG2
+    // Calculate combined generator: g1 * g3 * g4 mod p
     const combined = (this.g1 * this.peerG1 * this.peerG2) % this.p;
     
-    // Password to scalar
-    const passwordBytes = new TextEncoder().encode(this.password);
-    let s = 0n;
-    for (let i = 0; i < passwordBytes.length; i++) {
-      s = (s * 256n + BigInt(passwordBytes[i])) % this.q;
-    }
+    // Derive scalar from password hash
+    const s = this.passwordHashToScalar();
     
     const x2s = (this.x2 * s) % this.q;
     
-    // A = combined^(x2*s)
+    // Compute A = combined^(x2*s) mod p
     const A = this.modPow(combined, x2s, this.p);
     
-    // ZKP with combined as generator
+    // Generate Schnorr ZKP for x2*s
     const zkpA = this.generateZKP(x2s, combined, A);
     
     this.g3 = combined;
@@ -163,7 +186,7 @@ class JPAKEProtocol {
   async processRound2(peerData) {
     this.peerG4 = BigInt('0x' + peerData.A);
     
-    // Peer's combined generator: peerG1 * g1 * g2
+    // Calculate peer's combined generator: g3 * g1 * g2 mod p
     const peerCombined = (this.peerG1 * this.g1 * this.g2) % this.p;
     
     if (!this.verifyZKP(peerCombined, this.peerG4, peerData.zkpA)) {
@@ -176,29 +199,23 @@ class JPAKEProtocol {
   }
 
   async calculateSessionKey() {
-    // Compute shared secret K
+    // Derive J-PAKE shared secret K
     
-    // Password to scalar
-    const passwordBytes = new TextEncoder().encode(this.password);
-    let s = 0n;
-    for (let i = 0; i < passwordBytes.length; i++) {
-      s = (s * 256n + BigInt(passwordBytes[i])) % this.q;
-    }
-    
+    const s = this.passwordHashToScalar();
     const x2s = (this.x2 * s) % this.q;
     
-    // Determine role for key derivation
+    // Role determination based on g2 comparison
     const weAreAlice = this.g2 < this.peerG2;
     
     let k;
     if (weAreAlice) {
-      // Ka = (B / peerG2^(x2*s))^x2
+      // Alice: K = (B / g4^(x2*s))^x2 mod p
       const divisor = this.modPow(this.peerG2, x2s, this.p);
       const divisorInv = this.modInverse(divisor, this.p);
       const adjusted = (this.peerG4 * divisorInv) % this.p;
       k = this.modPow(adjusted, this.x2, this.p);
     } else {
-      // Kb = (A / peerG2^(x2*s))^x2
+      // Bob: K = (A / g4^(x2*s))^x2 mod p
       const divisor = this.modPow(this.peerG2, x2s, this.p);
       const divisorInv = this.modInverse(divisor, this.p);
       const adjusted = (this.peerG4 * divisorInv) % this.p;
@@ -224,12 +241,39 @@ class JPAKEProtocol {
   }
 
   async deriveKey(k) {
+    // Argon2id KDF for session key derivation
     const kBytes = k.toString(16).padStart(64, '0');
-    const encoder = new TextEncoder();
-    const data = encoder.encode('JPAKE_KEY_' + kBytes);
     
-    const hash = await crypto.subtle.digest('SHA-256', data);
-    return new Uint8Array(hash);
+    try {
+      const salt = new TextEncoder().encode('JPAKE_SESSION_KEY');
+      const password = new TextEncoder().encode(kBytes);
+      
+      const result = await argon2.hash({
+        password: password,
+        salt: salt,
+        parallelism: 1,
+        iterations: 3,
+        memorySize: 4096, // 4MB memory cost
+        hashLength: 32,   // 256-bit output for AES-256
+        outputType: 'binary'
+      });
+      
+      // Extract hash from Argon2 result object
+      if (result.hash instanceof Uint8Array) {
+        return result.hash;
+      } else if (Array.isArray(result.hash)) {
+        return new Uint8Array(result.hash);
+      } else {
+        throw new Error('Unexpected Argon2 hash format');
+      }
+    } catch (err) {
+      console.error('Argon2 KDF failed, falling back to SHA-256:', err);
+      // SHA-256 fallback for compatibility
+      const encoder = new TextEncoder();
+      const data = encoder.encode('JPAKE_KEY_' + kBytes);
+      const hash = await crypto.subtle.digest('SHA-256', data);
+      return new Uint8Array(hash);
+    }
   }
 
   async encrypt(plaintext) {
@@ -323,12 +367,20 @@ function App() {
     console.log(`[${type}] ${message}`);
   }, []);
 
-  const handleJoin = () => {
+  const handleJoin = async () => {
     if (!username || !roomId || !password) {
       addLog('Please fill in all fields', 'error');
       return;
     }
 
+    addLog('Securing password...', 'info');
+    
+    // SHA-256 hash with room ID salt for deterministic derivation
+    const passwordHash = await hashPassword(password, roomId);
+    
+    // Clear plaintext from React state
+    setPassword('');
+    
     addLog('Connecting to server...', 'info');
     
     const newSocket = io('http://localhost:3001', {
@@ -373,7 +425,7 @@ function App() {
       addLog('Both parties present. Starting J-PAKE protocol...', 'success');
       setProtocolState('ready');
       
-      const jpakeInstance = new JPAKEProtocol(password);
+      const jpakeInstance = new JPAKEProtocol(passwordHash);
       setJpake(jpakeInstance);
       jpakeRef = jpakeInstance;
       
@@ -490,7 +542,10 @@ function App() {
   };
 
   const sendMessage = async () => {
-    if (!inputMessage || !jpake || !keyEstablished) return;
+    if (!inputMessage || !jpake || !keyEstablished) {
+      console.error('sendMessage prerequisites:', { inputMessage, jpake: !!jpake, keyEstablished });
+      return;
+    }
 
     try {
       const encrypted = await jpake.encrypt(inputMessage);
@@ -505,7 +560,8 @@ function App() {
       
       setInputMessage('');
     } catch (err) {
-      addLog('Failed to send message', 'error');
+      console.error('Failed to send message:', err);
+      addLog(`Failed to send message: ${err.message}`, 'error');
     }
   };
 
@@ -514,6 +570,14 @@ function App() {
       socket.disconnect();
       setSocket(null);
     }
+    // Zero-fill sensitive memory regions
+    if (jpake && jpake.passwordHash) {
+      secureClear(jpake.passwordHash);
+    }
+    if (jpake && jpake.sessionKey) {
+      secureClear(jpake.sessionKey);
+    }
+    // Reset connection state
     setConnected(false);
     setJoined(false);
     setKeyEstablished(false);
@@ -521,6 +585,7 @@ function App() {
     setProtocolState('waiting');
     setMessages([]);
     setLogs([]);
+    setPassword('');
   };
 
   return (

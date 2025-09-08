@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+/* global BigInt */
+import React, { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
 import './App.css';
 
@@ -218,7 +219,7 @@ class JPAKEProtocol {
     // The shared part is (g1*g3) raised to (x2*x4*s)
     
     // Calculate the shared base g1*g3 (which both parties have)
-    const sharedBase = (this.g1 * this.peerG1) % this.p;
+    // const sharedBase = (this.g1 * this.peerG1) % this.p; // Unused for now
     
     // Now we need to compute sharedBase^(x2*x4*s)
     // We have peerG4 which includes the peer's exponent
@@ -352,7 +353,7 @@ function App() {
   const [keyEstablished, setKeyEstablished] = useState(false);
   const [protocolState, setProtocolState] = useState('waiting');
   const [logs, setLogs] = useState([]);
-  const [isInitiator, setIsInitiator] = useState(false);
+  // const [isInitiator, setIsInitiator] = useState(false); // Unused currently
   const [theme, setTheme] = useState('light');
   
   // Theme management
@@ -553,7 +554,7 @@ function App() {
 
     try {
       // Process peer's Round 2 data and derive session key
-      const key = await jpakeToUse.processRound2(data);
+      await jpakeToUse.processRound2(data);
       addLog('Round 2 data verified successfully', 'success');
       addLog('Session key established!', 'success');
       
@@ -609,11 +610,6 @@ function App() {
       <header className="app-header">
         <div className="app-title">
           🔐 J-PAKE Secure Chat
-          {keyEstablished && (
-            <span className="security-badge">
-              🔒 E2E Encrypted
-            </span>
-          )}
         </div>
         <button className="theme-toggle" onClick={toggleTheme}>
           {theme === 'light' ? '🌙' : '☀️'}

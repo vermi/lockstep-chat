@@ -4,7 +4,7 @@ A secure, end-to-end encrypted messaging application implementing the J-PAKE (Pa
 
 ## Academic Context
 
-This project was developed as an academic exercise for **CYBS 5041: Applied Cryptography** at New Mexico Institute of Mining and Technology (New Mexico Tech) in Fall 2024. The implementation demonstrates practical application of advanced cryptographic protocols in a real-world context, serving both as a learning tool and a reference implementation for secure password-authenticated key exchange.
+This project was developed as an academic exercise for **CYBS 5041: Applied Cryptography** at New Mexico Institute of Mining and Technology (New Mexico Tech) in Fall 2025. The implementation demonstrates practical application of advanced cryptographic protocols in a real-world context, serving both as a learning tool and a reference implementation for secure password-authenticated key exchange.
 
 ### Educational Objectives
 
@@ -353,18 +353,18 @@ If you use this implementation in your research, teaching, or projects, please c
 @software{vermillion2024lockstep,
   author       = {Vermillion, Justin},
   title        = {Lockstep Chat: A J-PAKE Secure Messaging Application},
-  year         = {2024},
+  year         = {2025},
   month        = {December},
   institution  = {New Mexico Institute of Mining and Technology},
   course       = {CYBS 5041: Applied Cryptography},
-  url          = {https://github.com/yourusername/lockstep-chat},
+  url          = {https://github.com/vermi/jpake-secure-chat},
   note         = {Academic project implementing J-PAKE protocol with enhanced security features}
 }
 ```
 
 ### Alternative Citation Format (ACM Style)
 
-Justin Vermillion. 2024. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from https://github.com/yourusername/lockstep-chat
+Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from [https://github.com/yourusername/lockstep-chat](https://github.com/vermi/jpake-secure-chat)
 
 ## References
 

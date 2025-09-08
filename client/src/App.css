@@ -212,6 +212,17 @@ body {
   cursor: not-allowed;
 }
 
+.btn-danger {
+  background-color: var(--error-color);
+  color: white;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: #dc2626;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
 /* Protocol Status */
 .protocol-container {
   background-color: var(--bg-secondary);
@@ -370,7 +381,7 @@ body {
   display: flex;
   gap: 0.75rem;
   animation: slideIn 0.3s ease;
-  align-items: flex-start;
+  align-items: flex-end;
 }
 
 @keyframes slideIn {
@@ -400,7 +411,6 @@ body {
   font-weight: 600;
   font-size: 0.875rem;
   flex-shrink: 0;
-  margin-top: 0.25rem;
 }
 
 .message-content {
@@ -408,6 +418,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  align-items: flex-start;
+}
+
+.message.own .message-content {
+  align-items: flex-end;
 }
 
 .message-header {

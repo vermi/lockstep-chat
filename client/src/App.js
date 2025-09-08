@@ -609,7 +609,7 @@ function App() {
     <div className="app-container">
       <header className="app-header">
         <div className="app-title">
-          🔐 J-PAKE Secure Chat
+          🔐 Lockstep Chat
         </div>
         <button className="theme-toggle" onClick={toggleTheme}>
           {theme === 'light' ? '🌙' : '☀️'}
@@ -669,8 +669,7 @@ function App() {
                 <div className="encryption-status">
                   🔒 End-to-End Encrypted
                 </div>
-                <button onClick={handleDisconnect} className="btn btn-disconnect" style={{ 
-                  backgroundColor: 'var(--error-color)', 
+                <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
                   width: 'auto',
                   padding: '0.5rem 1rem'
                 }}>
@@ -755,8 +754,7 @@ function App() {
               ))}
             </div>
             
-            <button onClick={handleDisconnect} className="btn" style={{ 
-              backgroundColor: 'var(--error-color)', 
+            <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
               marginTop: '1.5rem' 
             }}>
               🚪 Leave Room

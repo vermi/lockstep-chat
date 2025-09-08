@@ -1,7 +1,7 @@
 /* global BigInt */
 import React, { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
-import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaDoorOpen, FaPlay } from 'react-icons/fa';
+import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaDoorOpen, FaPlay } from 'react-icons/fa';
 import './App.css';
 
 // J-PAKE Protocol Implementation

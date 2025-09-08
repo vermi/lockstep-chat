@@ -72,8 +72,8 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/lockstep-chat.git
-cd lockstep-chat
+git clone https://github.com/vermi/jpake-secure-chat.git
+cd jpake-secure-chat
 ```
 
 2. Run the application with a single command:
@@ -350,7 +350,7 @@ MIT License - see LICENSE file for details
 If you use this implementation in your research, teaching, or projects, please cite it as follows:
 
 ```bibtex
-@software{vermillion2024lockstep,
+@software{vermillion2025lockstep,
   author       = {Vermillion, Justin},
   title        = {Lockstep Chat: A J-PAKE Secure Messaging Application},
   year         = {2025},

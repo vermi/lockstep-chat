@@ -364,7 +364,7 @@ If you use this implementation in your research, teaching, or projects, please c
 
 ### Alternative Citation Format (ACM Style)
 
-Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from [https://github.com/yourusername/lockstep-chat](https://github.com/vermi/jpake-secure-chat)
+Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from [https://github.com/vermi/jpake-secure-chat](https://github.com/vermi/jpake-secure-chat)
 
 ## References
 

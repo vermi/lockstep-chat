@@ -379,9 +379,8 @@ body {
 
 .message {
   display: flex;
-  gap: 0.75rem;
   animation: slideIn 0.3s ease;
-  align-items: flex-end;
+  margin-bottom: 0.5rem;
 }
 
 @keyframes slideIn {
@@ -396,22 +395,10 @@ body {
 }
 
 .message.own {
-  flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
-.message-avatar {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-color), var(--accent-hover));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-weight: 600;
-  font-size: 0.875rem;
-  flex-shrink: 0;
-}
+/* Avatar removed - no longer needed */
 
 .message-content {
   max-width: 70%;
@@ -488,22 +475,25 @@ body {
 }
 
 .send-button {
-  padding: 0.75rem 1.5rem;
+  padding: 0.75rem;
+  width: 3rem;
+  height: 3rem;
   background-color: var(--accent-color);
   color: white;
   border: none;
-  border-radius: 0.5rem;
-  font-weight: 600;
+  border-radius: 50%;
   cursor: pointer;
   transition: all 0.2s ease;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  font-size: 1.125rem;
 }
 
 .send-button:hover:not(:disabled) {
   background-color: var(--accent-hover);
-  transform: scale(1.05);
+  transform: scale(1.1);
+  box-shadow: var(--shadow-md);
 }
 
 .send-button:disabled {

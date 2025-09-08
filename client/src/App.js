@@ -1,6 +1,7 @@
 /* global BigInt */
 import React, { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
+import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaDoorOpen, FaPlay } from 'react-icons/fa';
 import './App.css';
 
 // J-PAKE Protocol Implementation
@@ -609,10 +610,11 @@ function App() {
     <div className="app-container">
       <header className="app-header">
         <div className="app-title">
-          🔐 Lockstep Chat
+          <FaLock style={{ marginRight: '0.5rem' }} />
+          Lockstep Chat
         </div>
         <button className="theme-toggle" onClick={toggleTheme}>
-          {theme === 'light' ? '🌙' : '☀️'}
+          {theme === 'light' ? <FaMoon /> : <FaSun />}
         </button>
       </header>
 
@@ -652,7 +654,8 @@ function App() {
               />
             </div>
             <button onClick={handleJoin} className="btn btn-primary">
-              🎯 Join Room
+              <FaPlay style={{ marginRight: '0.5rem', fontSize: '0.875rem' }} />
+              Join Room
             </button>
           </div>
         ) : keyEstablished ? (
@@ -662,12 +665,14 @@ function App() {
               <div className="chat-info">
                 <div className="chat-room">Room: {roomId}</div>
                 <div className="chat-status">
-                  <span>👥 {participants.join(', ')}</span>
+                  <FaUsers style={{ marginRight: '0.25rem', fontSize: '0.875rem' }} />
+                  <span>{participants.join(', ')}</span>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
                 <div className="encryption-status">
-                  🔒 End-to-End Encrypted
+                  <FaShieldAlt style={{ marginRight: '0.25rem' }} />
+                  End-to-End Encrypted
                 </div>
                 <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
                   width: 'auto',
@@ -681,9 +686,6 @@ function App() {
             <div className="messages-container">
               {messages.map((msg, idx) => (
                 <div key={idx} className={`message ${msg.isSelf ? 'own' : ''}`}>
-                  <div className="message-avatar">
-                    {msg.sender.charAt(0).toUpperCase()}
-                  </div>
                   <div className="message-content">
                     <div className="message-header">
                       <span className="message-username">{msg.sender}</span>
@@ -706,8 +708,8 @@ function App() {
                 onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
                 placeholder="Type encrypted message..."
               />
-              <button onClick={sendMessage} className="send-button">
-                🚀 Send
+              <button onClick={sendMessage} className="send-button" aria-label="Send message">
+                <FaPaperPlane />
               </button>
             </div>
           </div>
@@ -757,7 +759,8 @@ function App() {
             <button onClick={handleDisconnect} className="btn btn-danger" style={{ 
               marginTop: '1.5rem' 
             }}>
-              🚪 Leave Room
+              <FaDoorOpen style={{ marginRight: '0.5rem' }} />
+              Leave Room
             </button>
           </div>
         )}

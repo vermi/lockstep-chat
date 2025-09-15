@@ -1,0 +1,12 @@
+@@ -1,10 +1,9 @@
+ /* global BigInt */
+ import React, { useState, useEffect, useCallback } from 'react';
+ import io from 'socket.io-client';
+ import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
+-import argon2 from 'argon2-wasm';
+ import './App.css';
+ 
+ // Password security utilities
+ const hashPassword = async (password, salt) => {
+-  // SHA-256 hash with salt for immediate password obfuscation
++  // SHA-256 pre-hash with explicit delimiters to avoid ambiguity

@@ -1,0 +1,587 @@
+diff --git a/src/App.js b/src/App.js
+index 3c4f1a1..b9f7e72 100644
+--- a/src/App.js
++++ b/src/App.js
+@@ -1,10 +1,9 @@
+ /* global BigInt */
+ import React, { useState, useEffect, useCallback } from 'react';
+ import io from 'socket.io-client';
+ import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
+-import argon2 from 'argon2-wasm';
+ import './App.css';
+ 
+ // Password security utilities
+ const hashPassword = async (password, salt) => {
+-  // SHA-256 hash with salt for immediate password obfuscation
++  // SHA-256 pre-hash with explicit delimiters to avoid ambiguity
+   const encoder = new TextEncoder();
+-  const data = encoder.encode(salt + password);
++  const data = encoder.encode(`room:${salt}\x00pw:${password}`);
+   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+   return new Uint8Array(hashBuffer);
+ };
+@@ -15,12 +14,61 @@ const secureClear = (data) => {
+   }
+ };
+ 
++// ---------- Encoding / hashing helpers ----------
++const utf8 = (s) => new TextEncoder().encode(s);
++const concatBytes = (...arrs) => {
++  const len = arrs.reduce((s, a) => s + a.length, 0);
++  const out = new Uint8Array(len);
++  let off = 0;
++  for (const a of arrs) { out.set(a, off); off += a.length; }
++  return out;
++};
++const bigIntToBytes = (n, len) => {
++  let hex = n.toString(16);
++  if (hex.length % 2) hex = '0' + hex;
++  const raw = Uint8Array.from(hex.match(/../g).map(h => parseInt(h, 16)));
++  if (raw.length > len) throw new Error('bigIntToBytes overflow');
++  const out = new Uint8Array(len);
++  out.set(raw, len - raw.length);
++  return out;
++};
++const bytesToBigInt = (u8) => {
++  let v = 0n;
++  for (const b of u8) v = (v << 8n) | BigInt(b);
++  return v;
++};
++
+ // J-PAKE Protocol Implementation (RFC 8236)
+ class JPAKEProtocol {
+-  constructor(passwordHash) {
++  constructor(passwordHash, contextBytes = new Uint8Array()) {
+     // Initialize with password hash to prevent plaintext storage
+     this.passwordHash = passwordHash;
++    this.contextBytes = contextBytes;   // binds identities/room into ZKPs & AEAD AAD
+     
+     // 2048-bit safe prime (RFC 3526 Group 14)
+     this.p = BigInt('0x' +
+       'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1' +
+       '29024E088A67CC74020BBEA63B139B22514A08798E3404DD' +
+       'EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245' +
+       'E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED' +
+       'EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D' +
+       'C2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F' +
+       '83655D23DCA3AD961C62F356208552BB9ED529077096966D' +
+       '670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B' +
+       'E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9' +
+       'DE2BCBF6955817183995497CEA956AE515D2261898FA0510' +
+       '15728E5A8AACAA68FFFFFFFFFFFFFFFF');
+     
+     this.q = (this.p - 1n) / 2n;
+-    this.g = 2n;
++    // Derive a generator of the order-q subgroup: g = 2^2 mod p, then verify
++    this.g = this.modPow(2n, 2n, this.p);
++    if (this.modPow(this.g, this.q, this.p) !== 1n || this.g === 1n) {
++      throw new Error('Failed to derive q-order generator');
++    }
++    this.intLen = ((this.p.toString(16).length + 1) >> 1); // bytes to encode group elements
+     
+     this.x1 = null;
+     this.x2 = null;
+@@ -34,17 +82,30 @@ class JPAKEProtocol {
+     this.peerG4 = null;
+     this.sessionKey = null;
++    this.encKey = null;
++    this.seenIvs = new Set(); // simple replay drop: reject repeated IVs within session
+   }
+ 
+-  generateRandomExponent() {
+-    const bytes = new Uint8Array(32);
+-    crypto.getRandomValues(bytes);
+-    let result = 0n;
+-    for (let i = 0; i < bytes.length; i++) {
+-      result = (result << 8n) | BigInt(bytes[i]);
+-    }
+-    return result % this.q;
+-  }
++  generateRandomExponent() {
++    // Uniform in Zq*, reject zero
++    const blen = this.intLen;
++    // q is roughly p/2; using intLen gives enough bytes; reduce mod q, retry if 0
++    while (true) {
++      const r = new Uint8Array(blen);
++      crypto.getRandomValues(r);
++      let x = 0n;
++      for (const b of r) x = (x << 8n) | BigInt(b);
++      x = x % this.q;
++      if (x !== 0n) return x;
++    }
++  }
++
++  inQSubgroup(y) {
++    if (typeof y !== 'bigint') return false;
++    if (y <= 1n || y >= this.p) return false;
++    return this.modPow(y, this.q, this.p) === 1n;
++  }
+ 
+   modPow(base, exp, mod) {
+     let result = 1n;
+@@ -58,29 +119,37 @@ class JPAKEProtocol {
+     return result;
+   }
+ 
+-  generateZKP(exponent, generator, value) {
++  async challengeHash(generator, value, V, label) {
++    // SHA-256 over fixed-width encodings + context; reduced mod q
++    const L = this.intLen;
++    const h = await crypto.subtle.digest(
++      'SHA-256',
++      concatBytes(
++        bigIntToBytes(this.p, L),
++        bigIntToBytes(this.q, L),
++        bigIntToBytes(generator, L),
++        bigIntToBytes(value, L),
++        bigIntToBytes(V, L),
++        this.contextBytes,
++        utf8(label)
++      )
++    );
++    return bytesToBigInt(new Uint8Array(h)) % this.q;
++  }
++
++  async generateZKP(exponent, generator, value, label) {
+     const v = this.generateRandomExponent();
+     const V = this.modPow(generator, v, this.p);
+     
+-    const h = this.hashForZKP(generator, value, V);
++    const h = await this.challengeHash(generator, value, V, label);
+     let r = (v - (exponent * h)) % this.q;
+     if (r < 0n) r += this.q;
+     
+     return { V: V.toString(16), r: r.toString(16) };
+   }
+ 
+-  verifyZKP(generator, value, zkp) {
++  async verifyZKP(generator, value, zkp, label) {
+     const V = BigInt('0x' + zkp.V);
+     const r = BigInt('0x' + zkp.r);
+     
+-    const h = this.hashForZKP(generator, value, V);
++    const h = await this.challengeHash(generator, value, V, label);
+     const gR = this.modPow(generator, r, this.p);
+     const xH = this.modPow(value, h, this.p);
+     const check = (gR * xH) % this.p;
+     
+     
+     return check === V;
+   }
+-
+-  hashForZKP(generator, value, V) {
+-    const data = generator.toString(16) + value.toString(16) + V.toString(16);
+-    let hash = 0n;
+-    for (let i = 0; i < data.length; i++) {
+-      hash = (hash * 31n + BigInt(data.charCodeAt(i))) % this.q;
+-    }
+-    return hash;
+-  }
+ 
+ 
+-  generateRound1() {
++  async generateRound1() {
+     this.x1 = this.generateRandomExponent();
+     this.x2 = this.generateRandomExponent();
+     
+     this.g1 = this.modPow(this.g, this.x1, this.p);
+     this.g2 = this.modPow(this.g, this.x2, this.p);
+     
+-    const zkp1 = this.generateZKP(this.x1, this.g, this.g1);
+-    const zkp2 = this.generateZKP(this.x2, this.g, this.g2);
++    const zkp1 = await this.generateZKP(this.x1, this.g, this.g1, 'round1/x1');
++    const zkp2 = await this.generateZKP(this.x2, this.g, this.g2, 'round1/x2');
+     
+     return {
+       g1: this.g1.toString(16),
+       g2: this.g2.toString(16),
+       zkp1,
+       zkp2
+     };
+   }
+ 
+-  processRound1(peerData) {
++  async processRound1(peerData) {
+     this.peerG1 = BigInt('0x' + peerData.g1);
+     this.peerG2 = BigInt('0x' + peerData.g2);
+     
+-    if (!this.verifyZKP(this.g, this.peerG1, peerData.zkp1)) {
++    if (!this.inQSubgroup(this.peerG1) || !this.inQSubgroup(this.peerG2)) {
++      throw new Error('Peer round1 values not in q-subgroup');
++    }
++    if (!await this.verifyZKP(this.g, this.peerG1, peerData.zkp1, 'round1/x1')) {
+       throw new Error('Round 1 ZKP1 verification failed');
+     }
+-    if (!this.verifyZKP(this.g, this.peerG2, peerData.zkp2)) {
++    if (!await this.verifyZKP(this.g, this.peerG2, peerData.zkp2, 'round1/x2')) {
+       throw new Error('Round 1 ZKP2 verification failed');
+     }
+     
+     return true;
+   }
+ 
+   // Convert password hash to scalar in Zq for J-PAKE computations
+   passwordHashToScalar() {
+     let s = 0n;
+     for (let i = 0; i < this.passwordHash.length; i++) {
+       s = (s * 256n + BigInt(this.passwordHash[i])) % this.q;
+     }
+     return s;
+   }
+ 
+-  generateRound2() {
++  async generateRound2() {
+     if (!this.g1 || !this.peerG1 || !this.peerG2 || !this.x2) {
+       throw new Error('Required values not initialized for Round 2');
+     }
+     
+     // Calculate combined generator: g1 * g3 * g4 mod p
+     const combined = (this.g1 * this.peerG1 * this.peerG2) % this.p;
++    if (!this.inQSubgroup(combined)) {
++      throw new Error('Combined generator not in subgroup');
++    }
+     
+     // Derive scalar from password hash
+     const s = this.passwordHashToScalar();
+     
+     const x2s = (this.x2 * s) % this.q;
+     
+     // Compute A = combined^(x2*s) mod p
+     const A = this.modPow(combined, x2s, this.p);
+     
+     // Generate Schnorr ZKP for x2*s
+-    const zkpA = this.generateZKP(x2s, combined, A);
++    const zkpA = await this.generateZKP(x2s, combined, A, 'round2/x2s');
+     
+     this.g3 = combined;
+     this.g4 = A;
+     
+     return {
+       A: A.toString(16),
+       zkpA
+     };
+   }
+ 
+   async processRound2(peerData) {
+     this.peerG4 = BigInt('0x' + peerData.A);
+     
+     // Calculate peer's combined generator: g3 * g1 * g2 mod p
+     const peerCombined = (this.peerG1 * this.g1 * this.g2) % this.p;
++    if (!this.inQSubgroup(peerCombined) || !this.inQSubgroup(this.peerG4)) {
++      throw new Error('Peer round2 values not in subgroup');
++    }
+     
+-    if (!this.verifyZKP(peerCombined, this.peerG4, peerData.zkpA)) {
++    if (!await this.verifyZKP(peerCombined, this.peerG4, peerData.zkpA, 'round2/x2s')) {
+       throw new Error('Round 2 ZKP verification failed');
+     }
+     
+     this.peerG3 = peerCombined;
+     
+-    return await this.calculateSessionKey();
++    return await this.calculateSessionKey();
+   }
+ 
+   async calculateSessionKey() {
+     // Derive J-PAKE shared secret K
+     
+     const s = this.passwordHashToScalar();
+     const x2s = (this.x2 * s) % this.q;
+     
+     // Role determination based on g2 comparison
+     const weAreAlice = this.g2 < this.peerG2;
+     
+     let k;
+     if (weAreAlice) {
+       // Alice: K = (B / g4^(x2*s))^x2 mod p
+       const divisor = this.modPow(this.peerG2, x2s, this.p);
+       const divisorInv = this.modInverse(divisor, this.p);
+       const adjusted = (this.peerG4 * divisorInv) % this.p;
+       k = this.modPow(adjusted, this.x2, this.p);
+     } else {
+       // Bob: K = (A / g4^(x2*s))^x2 mod p
+       const divisor = this.modPow(this.peerG2, x2s, this.p);
+       const divisorInv = this.modInverse(divisor, this.p);
+       const adjusted = (this.peerG4 * divisorInv) % this.p;
+       k = this.modPow(adjusted, this.x2, this.p);
+     }
+     
+-    this.sessionKey = await this.deriveKey(k);
+-    return this.sessionKey;
++    const keys = await this.deriveKeysHKDF(k);
++    this.encKey = keys.encKey;
++    // Back-compat: keep sessionKey set to encKey so existing callers continue to work
++    this.sessionKey = this.encKey;
++    return this.encKey;
+   }
+ 
+   modInverse(a, m) {
+     const extGcd = (a, b) => {
+       if (a === 0n) return [b, 0n, 1n];
+       const [gcd, x1, y1] = extGcd(b % a, a);
+       const x = y1 - (b / a) * x1;
+       const y = x1;
+       return [gcd, x, y];
+     };
+     
+     const [gcd, x] = extGcd(a % m, m);
+     if (gcd !== 1n) throw new Error('Modular inverse does not exist');
+     return (x % m + m) % m;
+   }
+ 
+-  async deriveKey(k) {
+-    // Argon2id KDF for session key derivation
+-    const kBytes = k.toString(16).padStart(64, '0');
+-    
+-    try {
+-      const salt = new TextEncoder().encode('JPAKE_SESSION_KEY');
+-      const password = new TextEncoder().encode(kBytes);
+-      
+-      const result = await argon2.hash({
+-        password: password,
+-        salt: salt,
+-        parallelism: 1,
+-        iterations: 3,
+-        memorySize: 4096, // 4MB memory cost
+-        hashLength: 32,   // 256-bit output for AES-256
+-        outputType: 'binary'
+-      });
+-      
+-      // Extract hash from Argon2 result object
+-      if (result.hash instanceof Uint8Array) {
+-        return result.hash;
+-      } else if (Array.isArray(result.hash)) {
+-        return new Uint8Array(result.hash);
+-      } else {
+-        throw new Error('Unexpected Argon2 hash format');
+-      }
+-    } catch (err) {
+-      console.error('Argon2 KDF failed, falling back to SHA-256:', err);
+-      // SHA-256 fallback for compatibility
+-      const encoder = new TextEncoder();
+-      const data = encoder.encode('JPAKE_KEY_' + kBytes);
+-      const hash = await crypto.subtle.digest('SHA-256', data);
+-      return new Uint8Array(hash);
+-    }
+-  }
++  async deriveKeysHKDF(k) {
++    // HKDF-SHA256 over high-entropy J-PAKE secret k; bind context (room/users)
++    const L = this.intLen;
++    const ikm = bigIntToBytes(k, L);
++    const baseKey = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
++    const salt = await crypto.subtle.digest('SHA-256', this.contextBytes); // "transcript" stand-in
++    const info = utf8('lockstep/v1:enc|mac');
++    const bits = await crypto.subtle.deriveBits(
++      { name: 'HKDF', hash: 'SHA-256', salt, info },
++      baseKey,
++      512 // 32B enc + 32B mac (mac reserved for future KC)
++    );
++    const out = new Uint8Array(bits);
++    return {
++      encKey: out.slice(0, 32),
++      macKey: out.slice(32, 64)
++    };
++  }
+ 
+   async encrypt(plaintext) {
+-    if (!this.sessionKey) throw new Error('No session key established');
++    if (!this.encKey) throw new Error('No session key established');
+     
+     const iv = crypto.getRandomValues(new Uint8Array(12));
+     const encoder = new TextEncoder();
+     const data = encoder.encode(plaintext);
+     
+     const key = await crypto.subtle.importKey(
+       'raw',
+-      this.sessionKey,
++      this.encKey,
+       { name: 'AES-GCM' },
+       false,
+       ['encrypt']
+     );
+     
+     const encrypted = await crypto.subtle.encrypt(
+-      { name: 'AES-GCM', iv },
++      { name: 'AES-GCM', iv, additionalData: this.contextBytes }, // bind context
+       key,
+       data
+     );
+     
+     const combined = new Uint8Array(iv.length + encrypted.byteLength);
+     combined.set(iv, 0);
+     combined.set(new Uint8Array(encrypted), iv.length);
+     
+     return btoa(String.fromCharCode(...combined));
+   }
+ 
+   async decrypt(ciphertext) {
+-    if (!this.sessionKey) throw new Error('No session key established');
++    if (!this.encKey) throw new Error('No session key established');
+     
+     const combined = Uint8Array.from(atob(ciphertext), c => c.charCodeAt(0));
+     const iv = combined.slice(0, 12);
+     const encrypted = combined.slice(12);
++    // Simple replay drop: reject repeated IVs within a session
++    const ivKey = Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join('');
++    if (this.seenIvs.has(ivKey)) throw new Error('Replay detected (IV reuse)');
++    this.seenIvs.add(ivKey);
+     
+     const key = await crypto.subtle.importKey(
+       'raw',
+-      this.sessionKey,
++      this.encKey,
+       { name: 'AES-GCM' },
+       false,
+       ['decrypt']
+     );
+     
+     const decrypted = await crypto.subtle.decrypt(
+-      { name: 'AES-GCM', iv },
++      { name: 'AES-GCM', iv, additionalData: this.contextBytes }, // bind context
+       key,
+       encrypted
+     );
+     
+     const decoder = new TextDecoder();
+     return decoder.decode(decrypted);
+   }
+ }
+@@ -103,6 +232,7 @@ function App() {
+   const [logs, setLogs] = useState([]);
+   const [theme, setTheme] = useState('light');
+   
++  const encoder = new TextEncoder();
+   useEffect(() => {
+     document.documentElement.setAttribute('data-theme', theme);
+     localStorage.setItem('theme', theme);
+@@ -170,12 +300,24 @@ function App() {
+     newSocket.on('ready_for_protocol', (data) => {
+       addLog('Both parties present. Starting J-PAKE protocol...', 'success');
+       setProtocolState('ready');
+-      
+-      const jpakeInstance = new JPAKEProtocol(passwordHash);
++      // Build a stable context label: room + sorted usernames
++      // Try using current participants state; if it doesn't include peer yet, fallback to just room binding
++      const uniq = Array.from(new Set([username, ...(participants || [])])).filter(Boolean);
++      const sortedUsers = uniq.sort();
++      const ctxStr = sortedUsers.length >= 2
++        ? `lockstep/v1|room:${roomId}|users:${sortedUsers.join(',')}`
++        : `lockstep/v1|room:${roomId}`;
++      const contextBytes = encoder.encode(ctxStr);
++
++      const jpakeInstance = new JPAKEProtocol(passwordHash, contextBytes);
+       setJpake(jpakeInstance);
+       jpakeRef = jpakeInstance;
+       
+       if (data.isInitiator) {
+         addLog('You are the protocol initiator (joined first)', 'info');
+-        setTimeout(() => {
+-          startJPAKE(newSocket, jpakeInstance);
+-        }, 500);
++        setTimeout(async () => {
++          try {
++            await startJPAKE(newSocket, jpakeInstance);
++          } catch (e) {
++            addLog(`Protocol start failed: ${e.message}`, 'error');
++          }
++        }, 500);
+       } else {
+         addLog('Waiting for protocol initiation from peer (they joined first)', 'info');
+       }
+@@ -183,12 +325,12 @@ function App() {
+     
+-    newSocket.on('jpake_round1', async (data) => {
++    newSocket.on('jpake_round1', async (data) => {
+       addLog('Received Round 1 data from peer', 'info');
+-      handleRound1(newSocket, data, jpakeRef || jpake);
++      await handleRound1(newSocket, data, jpakeRef || jpake);
+     });
+ 
+     newSocket.on('jpake_round2', async (data) => {
+       addLog('Received Round 2 data from peer', 'info');
+-      handleRound2(newSocket, data, jpakeRef || jpake);
++      await handleRound2(newSocket, data, jpakeRef || jpake);
+     });
+ 
+     newSocket.on('secure_message', async (data) => {
+@@ -224,12 +366,12 @@ function App() {
+ 
+-  const startJPAKE = (sock, jpakeInstance) => {
++  const startJPAKE = async (sock, jpakeInstance) => {
+     try {
+       addLog('Generating Round 1 data...', 'info');
+-      const round1Data = jpakeInstance.generateRound1();
++      const round1Data = await jpakeInstance.generateRound1();
+       
+       addLog('Sending Round 1 data to peer', 'info');
+       sock.emit('jpake_round1', round1Data);
+       setProtocolState('round1_sent');
+     } catch (err) {
+       addLog(`Round 1 generation failed: ${err.message}`, 'error');
+     }
+   };
+ 
+   const handleRound1 = async (sock, data, jpakeInstance) => {
+@@ -244,11 +386,11 @@ function App() {
+ 
+     try {
+       if (!jpakeToUse.g1 || !jpakeToUse.g2) {
+         addLog('Generating own Round 1 data first...', 'info');
+-        const round1Data = jpakeToUse.generateRound1();
++        const round1Data = await jpakeToUse.generateRound1();
+         
+         addLog('Sending Round 1 data to peer', 'info');
+         sock.emit('jpake_round1', round1Data);
+         setProtocolState('round1_sent');
+       }
+       
+       addLog('Processing peer Round 1 data...', 'info');
+-      jpakeToUse.processRound1(data);
++      await jpakeToUse.processRound1(data);
+       addLog('Round 1 data verified successfully', 'success');
+       
+       addLog('Generating Round 2 data...', 'info');
+-      const round2Data = jpakeToUse.generateRound2();
++      const round2Data = await jpakeToUse.generateRound2();
+       
+       addLog('Sending Round 2 data to peer', 'info');
+       sock.emit('jpake_round2', round2Data);
+       setProtocolState('round2_sent');
+     } catch (err) {
+       addLog(`Round 1 processing failed: ${err.message}`, 'error');
+     }
+   };
+@@ -307,6 +449,12 @@ function App() {
+     if (socket) {
+       socket.disconnect();
+       setSocket(null);
+     }
+     // Zero-fill sensitive memory regions
+     if (jpake && jpake.passwordHash) {
+       secureClear(jpake.passwordHash);
+     }
+-    if (jpake && jpake.sessionKey) {
+-      secureClear(jpake.sessionKey);
++    if (jpake && jpake.encKey) {
++      secureClear(jpake.encKey);
++    }
++    if (jpake && jpake.sessionKey && jpake.sessionKey !== jpake.encKey) {
++      secureClear(jpake.sessionKey);
+     }
+     // Reset connection state
+     setConnected(false);
+@@ -379,7 +527,7 @@ function App() {
+             <div className="message-input-container">
+               <input
+                 className="message-input"
+                 type="text"
+                 value={inputMessage}
+                 onChange={(e) => setInputMessage(e.target.value)}
+-                onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
++                onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+                 placeholder="Type encrypted message..."
+               />
+               <button onClick={sendMessage} className="send-button" aria-label="Send message">
+                 <FaPaperPlane />
+               </button>
+

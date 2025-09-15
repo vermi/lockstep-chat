@@ -567,7 +567,9 @@ function App() {
     setPassword('');
 
     addLog('Connecting to server...', 'info');
-    const newSocket = io('http://localhost:3001', { transports: ['websocket'], reconnection: false });
+    const SERVER_URL = process.env.REACT_APP_SERVER_URL || 'http://localhost:3001';
+    const newSocket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
+
     let jpakeRef = null;
 
     newSocket.on('connect', () => {

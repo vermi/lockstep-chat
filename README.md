@@ -160,9 +160,10 @@ This implementation includes several security enhancements beyond the base J-PAK
 
 1. **Immediate Password Hashing**: Passwords are hashed with SHA-256 immediately upon entry, using the room ID as salt. The plaintext password is never stored in memory or passed to the J-PAKE protocol.
 
-2. **Memory-Hard Key Derivation**: Instead of simple SHA-256, we use Argon2id (winner of the Password Hashing Competition) to derive the final session key from the J-PAKE shared secret. This significantly increases resistance to brute-force and rainbow table attacks.
+2. **HKDF-based Key Separation**: From the shared secret K, derive encKey and macKey via HKDF(SHA-256) with salt = H(transcript) and info = "lockstep/v1:enc|mac"; derive a dedicated key-confirmation key k' with info = "lockstep/v1:kc".
 
 3. **Secure Memory Management**: All sensitive data (password hashes, session keys) are explicitly cleared from memory when no longer needed, reducing the risk of memory disclosure attacks.
+4. **Transcript/Context Binding**: ZKP challenges and HKDF salts bind the session context and a canonical protocol transcript to prevent mix-and-match or MITM.
 
 ### J-PAKE Protocol Flow
 
@@ -193,9 +194,10 @@ Note: Round 2 is ordered deterministically to avoid race conditions. Alice sends
 - **Prime Group**: 2048-bit safe prime (RFC 3526 Group 14)
 - **Generator**: q-subgroup generator derived from 2 (g = 2^2 mod p), validated
 - **Password Hashing**: SHA-256 with room ID as salt (immediate hashing)
+- **Password-to-Scalar Mapping**: The password hash is mapped to s via HKDF and reduced to [1, q-1] (never 0 mod q).
 - **Key Derivation**: HKDF(SHA-256) for encKey/macKey (`info="lockstep/v1:enc|mac"`) and k' for key confirmation (`info="lockstep/v1:kc"`), salt = transcript hash
 - **Encryption**: AES-256-GCM with 96-bit IVs (12 bytes: 4 random + 8 counter), AAD binds session context and counter; replay protection and IV-reuse prevention enforced
-- **Zero-Knowledge Proofs**: Schnorr proofs with custom hash function
+- **Zero-Knowledge Proofs**: Schnorr NIZK (RFC 8235) with SHA-256 challenge binding p, q, generator, value, commitment V, session context, transcript hash, and label
 - **Memory Security**: Sensitive data (passwords, keys) cleared from memory after use
 
 ### Security Properties

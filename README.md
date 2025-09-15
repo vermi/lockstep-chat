@@ -11,7 +11,7 @@ This project was developed as an academic exercise for **CYBS 5041: Applied Cryp
 - Practical implementation of the J-PAKE protocol (RFC 8236)
 - Understanding of zero-knowledge proofs in cryptographic systems
 - Experience with end-to-end encryption in distributed systems
-- Application of secure key derivation functions (Argon2id)
+- Application of HKDF (SHA-256) for key separation and transcript binding
 - Integration of cryptographic primitives with modern web technologies
 
 ## Overview
@@ -24,7 +24,7 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 - **End-to-End Encryption**: Messages encrypted with AES-256-GCM using derived session keys
 - **Zero-Knowledge Proofs**: Schnorr proofs prevent man-in-the-middle attacks
 - **Perfect Forward Secrecy**: Each session generates unique ephemeral keys
-- **Memory-Hard Key Derivation**: Argon2id KDF for enhanced security against brute-force attacks
+- HKDF-based key separation (enc, mac) and dedicated key-confirmation key (k')
 - **Secure Password Handling**: Passwords are immediately hashed and never stored in plaintext
 - **Real-time Communication**: WebSocket-based messaging with Socket.IO
 - **Modern UI**: Responsive design with light/dark theme support
@@ -51,7 +51,6 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 - React 18.2.0
 - Socket.IO Client 4.6.0
 - React Icons 5.3.0
-- Argon2-wasm (Key Derivation Function)
 - Web Crypto API
 - Modern CSS with CSS Variables
 
@@ -181,18 +180,21 @@ The implementation follows RFC 8236 specification:
 3. Generates zero-knowledge proof for the combined exponent
 4. Exchanges computed values and proofs
 
+Note: Round 2 is ordered deterministically to avoid race conditions. Alice sends `A` first; after receiving `A`, Bob sends `B`.
+
 #### Key Derivation
 1. Both parties compute the shared secret `K`
-2. Session key derived using Argon2id: `key = Argon2id(K, salt, t=3, m=4096KB, p=1)`
-3. AES-256-GCM encryption established using the session key
+2. Derive `encKey` and `macKey` using HKDF(SHA-256) with `salt = H(transcript)` and `info = "lockstep/v1:enc|mac"` (512 bits total)
+3. Derive a dedicated key-confirmation key `k'` using HKDF(SHA-256) with `info = "lockstep/v1:kc"`
+4. Establish AES-256-GCM using `encKey`; AAD = contextBytes || messageCounter
 
 ### Security Parameters
 
 - **Prime Group**: 2048-bit safe prime (RFC 3526 Group 14)
-- **Generator**: g = 2
+- **Generator**: q-subgroup generator derived from 2 (g = 2^2 mod p), validated
 - **Password Hashing**: SHA-256 with room ID as salt (immediate hashing)
-- **Key Derivation Function**: Argon2id (memory-hard, t=3 iterations, m=4MB, p=1)
-- **Encryption**: AES-256-GCM with 96-bit nonces
+- **Key Derivation**: HKDF(SHA-256) for encKey/macKey (`info="lockstep/v1:enc|mac"`) and k' for key confirmation (`info="lockstep/v1:kc"`), salt = transcript hash
+- **Encryption**: AES-256-GCM with 96-bit IVs (12 bytes: 4 random + 8 counter), AAD binds session context and counter; replay protection and IV-reuse prevention enforced
 - **Zero-Knowledge Proofs**: Schnorr proofs with custom hash function
 - **Memory Security**: Sensitive data (passwords, keys) cleared from memory after use
 
@@ -203,7 +205,7 @@ The implementation follows RFC 8236 specification:
 3. **Resistance to Dictionary Attacks**: Online attacks only; offline attacks prevented
 4. **No PKI Required**: No certificates or pre-shared keys needed
 5. **Memory Protection**: Passwords never stored in plaintext; sensitive data cleared after use
-6. **Brute-Force Resistance**: Argon2id KDF significantly increases computational cost of attacks
+6. **Replay Protection**: Counters and IV-reuse guards prevent message replays and nonce reuse
 
 ## API Reference
 
@@ -216,7 +218,9 @@ The implementation follows RFC 8236 specification:
 | `join_room` | `{roomId, username}` | Join a room |
 | `jpake_round1` | Round 1 data | J-PAKE round 1 exchange |
 | `jpake_round2` | Round 2 data | J-PAKE round 2 exchange |
-| `secure_message` | `{message}` | Encrypted message |
+| `kc1` | `{tag}` | Key confirmation (Alice tag) |
+| `kc2` | `{tag}` | Key confirmation response (Bob tag) |
+| `secure_message` | `{message, ctr}` | Encrypted message with counter |
 
 #### Server → Client
 
@@ -225,10 +229,12 @@ The implementation follows RFC 8236 specification:
 | `room_joined` | Room info | Confirmation of room join |
 | `participant_joined` | User info | New participant notification |
 | `participant_left` | User info | Participant departure |
-| `ready_for_protocol` | `{isInitiator}` | Signal to start J-PAKE |
+| `ready_for_protocol` | `{isInitiator, participantCount, participants, sessionId}` | Signal to start J-PAKE (participants are sorted; initiator is join order) |
 | `jpake_round1` | Round 1 data | Relay round 1 from peer |
 | `jpake_round2` | Round 2 data | Relay round 2 from peer |
-| `secure_message` | `{sender, message}` | Relay encrypted message |
+| `kc1` | `{tag}` | Relay key confirmation (Alice tag) |
+| `kc2` | `{tag}` | Relay key confirmation (Bob tag) |
+| `secure_message` | `{sender, message, ctr}` | Relay encrypted message with counter |
 
 ### REST Endpoints
 
@@ -240,7 +246,7 @@ The implementation follows RFC 8236 specification:
 ## Project Structure
 
 ```
-lockstep-chat/
+jpake-secure-chat/
 ├── client/                      # React frontend
 │   ├── public/
 │   │   ├── index.html          # HTML template
@@ -298,7 +304,6 @@ Server configuration:
 2. **Online Attacks**: Vulnerable to online dictionary attacks (mitigated by Argon2)
 3. **Side Channels**: JavaScript timing attacks possible
 4. **Browser Security**: Relies on browser's crypto implementation
-5. **WebAssembly Dependency**: Argon2 implementation requires WebAssembly support
 
 ## Contributing
 
@@ -330,14 +335,14 @@ MIT License - see LICENSE file for details
 
 ## Changelog
 
-### Version 2.0.0 - Enhanced Security Release
-- **Added**: Argon2id memory-hard KDF for session key derivation
-- **Added**: Immediate password hashing with SHA-256 to prevent plaintext storage
-- **Added**: Secure memory clearing for sensitive data (passwords, keys)
-- **Added**: Room ID used as salt for password hashing
-- **Improved**: Defense against brute-force attacks with computationally expensive KDF
-- **Improved**: Protection against memory disclosure attacks
-- **Fixed**: Password no longer stored in plaintext anywhere in the application
+### Version 2.0.0 - Protocol Hardening and Interop
+- Changed: HKDF(SHA-256)-based key separation for `encKey`/`macKey`; dedicated key `k'` for key confirmation
+- Changed: Password-to-scalar mapping `s ∈ [1, q-1]` via HKDF with room-bound pre-hash
+- Improved: Transcript-bound HKDF salt and canonical transcript ordering (R1 and R2)
+- Improved: Deterministic Round 2 ordering (Alice sends `A` first; Bob sends `B` after receipt)
+- Improved: Deterministic KC_1_U roles and name binding to sorted usernames
+- Improved: AES-GCM AAD binds session context and message counter; added replay protection and IV-reuse guard
+- Fixed: Correct combined generator usage and session key derivation alignment with RFC 8236
 
 ### Version 1.0.0 - Initial Release
 - Complete J-PAKE protocol implementation
@@ -371,7 +376,6 @@ Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. A
 - [RFC 8236: J-PAKE: Password-Authenticated Key Exchange by Juggling](https://datatracker.ietf.org/doc/html/rfc8236)
 - [RFC 3526: More Modular Exponential (MODP) Diffie-Hellman groups](https://datatracker.ietf.org/doc/html/rfc3526)
 - [NIST SP 800-38D: Galois/Counter Mode (GCM)](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf)
-- [Argon2: The Password Hashing Competition Winner](https://github.com/P-H-C/phc-winner-argon2)
 
 ## Support
 

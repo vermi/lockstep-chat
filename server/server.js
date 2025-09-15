@@ -1,17 +1,46 @@
+// server/server.js
 const express = require('express');
 const http = require('http');
-const socketIo = require('socket.io');
+const { Server } = require('socket.io');     // prefer class import
 const cors = require('cors');
+const helmet = require('helmet');
 const { randomBytes } = require('crypto');
 
 const app = express();
-app.use(cors());
+
+// behind Render's proxy
+app.set('trust proxy', 1);
+
+// security headers (CSP off because you’re not serving a frontend here)
+app.use(helmet({ contentSecurityPolicy: false }));
+
+// ---------- CORS CONFIG ----------
+/**
+ * Set CLIENT_ORIGINS in Render → Environment as a comma-separated list, e.g.:
+ *   https://your-client.vercel.app,https://staging-client.vercel.app
+ * We'll include localhost during development automatically.
+ */
+const CLIENT_ORIGINS = (process.env.CLIENT_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+if (!CLIENT_ORIGINS.includes('http://localhost:3000')) {
+  CLIENT_ORIGINS.push('http://localhost:3000'); // dev
+}
+
+app.use(cors({ origin: CLIENT_ORIGINS, methods: ['GET', 'POST'] }));
 app.use(express.json());
 
+// ---------- HTTP + SOCKET.IO ----------
 const server = http.createServer(app);
-const io = socketIo(server, { cors: { origin: 'http://localhost:3000', methods: ['GET', 'POST'] } });
+const io = new Server(server, {
+  cors: { origin: CLIENT_ORIGINS, methods: ['GET', 'POST'] },
+  transports: ['websocket', 'polling'],
+});
 
-// Room storage
+// ---------------- YOUR CODE (unchanged) ----------------
+
 const rooms = new Map();
 
 function createRoom(roomId) { rooms.set(roomId, { participants: new Map(), createdAt: Date.now(), sessionId: null }); return rooms.get(roomId); }
@@ -42,8 +71,13 @@ function removeParticipant(socketId) {
 
 io.on('connection', (socket) => {
   socket.on('join_room', ({ roomId, username }) => {
+    // optionally track directly to avoid O(n) scans:
+    socket.data.roomId = roomId;
+    socket.data.username = username;
+
     const currentRooms = Array.from(socket.rooms); currentRooms.forEach(room => { if (room !== socket.id) socket.leave(room); });
     socket.join(roomId);
+
     const { room, rejected } = addParticipant(roomId, username, socket.id);
     if (rejected) { socket.emit('room_full'); socket.leave(roomId); return; }
     const participants = getRoomParticipants(room);
@@ -69,15 +103,14 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('jpake_round1', (data) => { const u = getUserFromSocket(socket.id); if (!u) return; socket.to(u.roomId).emit('jpake_round1', data); });
-  socket.on('jpake_round2', (data) => { const u = getUserFromSocket(socket.id); if (!u) return; socket.to(u.roomId).emit('jpake_round2', data); });
+  socket.on('jpake_round1', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('jpake_round1', data); });
+  socket.on('jpake_round2', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('jpake_round2', data); });
 
-  // Key confirmation relay
-  socket.on('kc1', (data) => { const u = getUserFromSocket(socket.id); if (!u) return; socket.to(u.roomId).emit('kc1', { tag: data.tag }); });
-  socket.on('kc2', (data) => { const u = getUserFromSocket(socket.id); if (!u) return; socket.to(u.roomId).emit('kc2', { tag: data.tag }); });
+  socket.on('kc1', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('kc1', { tag: data.tag }); });
+  socket.on('kc2', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('kc2', { tag: data.tag }); });
 
   socket.on('secure_message', (data) => {
-    const u = getUserFromSocket(socket.id); if (!u) return;
+    const u = getUserFromSocket(socket); if (!u) return;
     socket.to(u.roomId).emit('secure_message', { sender: u.username, message: data.message, ctr: data.ctr });
   });
 
@@ -91,16 +124,20 @@ io.on('connection', (socket) => {
   });
 });
 
-function getUserFromSocket(socketId) {
+function getUserFromSocket(socket) {
+  // fast path if you set socket.data in join_room
+  if (socket?.data?.roomId) return { roomId: socket.data.roomId, username: socket.data.username };
+  // fallback to scan (your original)
   for (const [roomId, room] of rooms.entries()) {
-    if (room.participants.has(socketId)) {
-      return { roomId, username: room.participants.get(socketId).username };
+    if (room.participants.has(socket.id)) {
+      return { roomId, username: room.participants.get(socket.id).username };
     }
   }
   return null;
 }
 
-// API endpoints
+// ---------- API ----------
+app.get('/', (req, res) => res.send('OK'));
 app.get('/api/status', (req, res) => {
   res.json({ status: 'online', rooms: rooms.size, totalParticipants: Array.from(rooms.values()).reduce((s, r) => s + r.participants.size, 0) });
 });
@@ -109,5 +146,11 @@ app.get('/api/rooms', (req, res) => {
   res.json(roomList);
 });
 
+// ---------- BOOT ----------
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => { console.log(`\n[SERVER] Lockstep Chat Server running on port ${PORT}`); console.log(`[SERVER] WebSocket endpoint: ws://localhost:${PORT}`); });
+server.listen(PORT, '0.0.0.0', () => {
+  const publicUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+  const wsUrl = publicUrl.replace(/^http/, 'ws');
+  console.log(`[SERVER] Lockstep Chat Server listening on ${publicUrl}`);
+  console.log(`[SERVER] WebSocket endpoint: ${wsUrl}`);
+});

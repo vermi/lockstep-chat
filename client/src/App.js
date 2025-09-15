@@ -534,7 +534,107 @@ function App() {
   const [theme, setTheme] = useState('light');
   const [isInitiator, setIsInitiator] = useState(false);
   const [peerName, setPeerName] = useState('');
+  const [showSecurityTooltip, setShowSecurityTooltip] = useState(false);
   const encoder = new TextEncoder();
+
+  // SecurityTooltip component
+  const SecurityTooltip = ({ visible, serverUrl, onClose }) => {
+    if (!visible) return null;
+
+    const getProtocolStatusText = () => {
+      switch (protocolState) {
+        case 'complete': return 'Secure Session Active';
+        case 'kc1_sent': case 'kc_wait': return 'Finalizing Encryption';
+        case 'round2_sent': case 'round2_wait': return 'Negotiating Keys';
+        case 'round1_sent': return 'Establishing Protocol';
+        case 'ready': return 'Initializing Security';
+        default: return 'Security Pending';
+      }
+    };
+
+    const getEncryptionDetails = () => {
+      if (!keyEstablished || !jpake) return null;
+      return {
+        algorithm: 'AES-256-GCM',
+        keyExchange: 'J-PAKE (RFC 8236)',
+        forward: 'Perfect Forward Secrecy',
+        authentication: 'HMAC-SHA256'
+      };
+    };
+
+    const encryptionDetails = getEncryptionDetails();
+
+    return (
+      <div className="security-tooltip-overlay" onClick={onClose}>
+        <div className="security-tooltip" onClick={(e) => e.stopPropagation()}>
+          <div className="security-tooltip-header">
+            <FaShieldAlt className="security-tooltip-icon" />
+            <h3>Connection Security Details</h3>
+          </div>
+          
+          <div className="security-tooltip-content">
+            <div className="security-detail">
+              <label>Server Connection:</label>
+              <span className="security-value">{serverUrl || 'Unknown'}</span>
+            </div>
+            
+            <div className="security-detail">
+              <label>Connection Status:</label>
+              <span className={`security-status ${connected ? 'connected' : 'disconnected'}`}>
+                {connected ? 'Connected' : 'Disconnected'}
+              </span>
+            </div>
+            
+            <div className="security-detail">
+              <label>Protocol Status:</label>
+              <span className="security-value">{getProtocolStatusText()}</span>
+            </div>
+            
+            <div className="security-detail">
+              <label>Room ID:</label>
+              <span className="security-value">{roomId}</span>
+            </div>
+            
+            <div className="security-detail">
+              <label>Participants:</label>
+              <span className="security-value">{participants.join(', ') || 'None'}</span>
+            </div>
+            
+            {encryptionDetails && (
+              <>
+                <div className="security-separator"></div>
+                <div className="security-section-title">Encryption Details</div>
+                
+                <div className="security-detail">
+                  <label>Cipher:</label>
+                  <span className="security-value">{encryptionDetails.algorithm}</span>
+                </div>
+                
+                <div className="security-detail">
+                  <label>Key Exchange:</label>
+                  <span className="security-value">{encryptionDetails.keyExchange}</span>
+                </div>
+                
+                <div className="security-detail">
+                  <label>Forward Secrecy:</label>
+                  <span className="security-value">{encryptionDetails.forward}</span>
+                </div>
+                
+                <div className="security-detail">
+                  <label>Authentication:</label>
+                  <span className="security-value">{encryptionDetails.authentication}</span>
+                </div>
+              </>
+            )}
+          </div>
+          
+          <div className="security-tooltip-footer">
+            <small>End-to-end encrypted communication</small>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -555,6 +655,9 @@ function App() {
     console.log(`[${type}] ${message}`);
   }, []);
 
+  // Store server URL for tooltip
+  const [serverUrl, setServerUrl] = useState('');
+
   const handleJoin = async () => {
     if (!username || !roomId || !password) {
       addLog('Please fill in all fields', 'error');
@@ -568,6 +671,7 @@ function App() {
 
     addLog('Connecting to server...', 'info');
     const SERVER_URL = process.env.REACT_APP_SERVER_URL || 'http://localhost:3001';
+    setServerUrl(SERVER_URL);
     const newSocket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
 
     let jpakeRef = null;
@@ -851,7 +955,13 @@ function App() {
                 <div className="chat-status"><FaUsers style={{ marginRight: '0.25rem', fontSize: '0.875rem' }} /><span>{participants.join(', ')}</span></div>
               </div>
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <button className="icon-btn encryption-indicator" title="End-to-End Encrypted" disabled><FaShieldAlt /></button>
+                <button 
+                  className="icon-btn encryption-indicator" 
+                  title="Click for security details"
+                  onClick={() => setShowSecurityTooltip(true)}
+                >
+                  <FaShieldAlt />
+                </button>
                 <button onClick={handleDisconnect} className="icon-btn btn-danger" title="Disconnect"><FaSignOutAlt /></button>
               </div>
             </div>
@@ -890,6 +1000,13 @@ function App() {
           </div>
         )}
       </div>
+      
+      {/* Security Tooltip */}
+      <SecurityTooltip 
+        visible={showSecurityTooltip} 
+        serverUrl={serverUrl}
+        onClose={() => setShowSecurityTooltip(false)}
+      />
     </div>
   );
 }

@@ -71,8 +71,8 @@ Lockstep Chat demonstrates a practical implementation of the J-PAKE protocol (RF
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/vermi/jpake-secure-chat.git
-cd jpake-secure-chat
+git clone https://github.com/vermi/lockstep-chat.git
+cd lockstep-chat
 ```
 
 2. Run the application with a single command:
@@ -246,7 +246,7 @@ Note: Round 2 is ordered deterministically to avoid race conditions. Alice sends
 ## Project Structure
 
 ```
-jpake-secure-chat/
+lockstep-chat/
 ├── client/                      # React frontend
 │   ├── public/
 │   │   ├── index.html          # HTML template
@@ -362,14 +362,14 @@ If you use this implementation in your research, teaching, or projects, please c
   month        = {December},
   institution  = {New Mexico Institute of Mining and Technology},
   course       = {CYBS 5041: Applied Cryptography},
-  url          = {https://github.com/vermi/jpake-secure-chat},
+  url          = {https://github.com/vermi/lockstep-chat},
   note         = {Academic project implementing J-PAKE protocol with enhanced security features}
 }
 ```
 
 ### Alternative Citation Format (ACM Style)
 
-Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from [https://github.com/vermi/jpake-secure-chat](https://github.com/vermi/jpake-secure-chat)
+Justin Vermillion. 2025. Lockstep Chat: A J-PAKE Secure Messaging Application. Academic Project, New Mexico Institute of Mining and Technology, CYBS 5041: Applied Cryptography. Retrieved from [https://github.com/vermi/lockstep-chat](https://github.com/vermi/lockstep-chat)
 
 ## References
 

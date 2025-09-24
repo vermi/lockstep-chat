@@ -241,6 +241,7 @@ class JPAKEProtocol {
   // map passwordHash bytes into Z_q scalar using HKDF to ensure proper distribution
   async passwordHashToScalar() {
     const info = utf8('JPAKE-pw-to-scalar');
+    const salt = utf8('lockstep/v1:pw-map');
     const baseKey = await crypto.subtle.importKey('raw', this.passwordHash, 'HKDF', false, ['deriveBits']);
 
     // Calculate the number of bytes needed to represent q, then convert to bits
@@ -249,7 +250,7 @@ class JPAKEProtocol {
     const derivedBitLength = Math.ceil(bitLength / 8) * 8;
 
     const bits = await crypto.subtle.deriveBits(
-      { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
+      { name: 'HKDF', hash: 'SHA-256', salt, info },
       baseKey,
       derivedBitLength
     );
@@ -264,7 +265,6 @@ class JPAKEProtocol {
     if (this.state !== 'round1_processed') throw new Error('Invalid state for round2 generation');
     if (!this.g1 || !this.peerG3 || !this.peerG4 || !this.x2) throw new Error('R2 preconditions');
 
-    const L = this.intLen;
     // Alice: combined = g1*g3*g4; Bob: combined = g1*g2*g3
     const combined = this.isAlice ?
       ((this.g1 * this.peerG3 % this.p) * this.peerG4 % this.p) :
@@ -532,8 +532,6 @@ function App() {
   const [protocolState, setProtocolState] = useState('waiting');
   const [logs, setLogs] = useState([]);
   const [theme, setTheme] = useState('light');
-  const [isInitiator, setIsInitiator] = useState(false);
-  const [peerName, setPeerName] = useState('');
   const [showSecurityTooltip, setShowSecurityTooltip] = useState(false);
   const encoder = new TextEncoder();
 
@@ -713,10 +711,8 @@ function App() {
     newSocket.on('ready_for_protocol', (data) => {
       addLog('Both parties present. Starting J-PAKE protocol...', 'success');
       setProtocolState('ready');
-      setIsInitiator(!!data.isInitiator);
+      // Note: isInitiator and peerName data available in data object if needed
       const sortedUsers = (data.participants || [username]).slice().sort();
-      const other = sortedUsers.find(n => n !== username) || '';
-      setPeerName(other);
 
       const ctxStr = `lockstep/v1|sid:${data.sessionId}|room:${roomId}|users:${sortedUsers.join(',')}`;
       const contextBytes = encoder.encode(ctxStr);

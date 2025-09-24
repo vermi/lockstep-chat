@@ -10,10 +10,11 @@
     "react-scripts": "5.0.1",
     "socket.io-client": "^4.8.1"
   },
+  "type": "module",
   "scripts": {
     "start": "craco start",
     "build": "craco build",
-    "test": "craco test",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs",    
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
@@ -33,6 +34,8 @@
   },
   "devDependencies": {
     "@craco/craco": "^7.1.0",
+    "@jest/globals": "^30.1.2",
+    "jest": "^27.5.1",
     "path-browserify": "^1.0.1"
   },
   "overrides": {

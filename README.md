@@ -269,26 +269,108 @@ lockstep-chat/
 └── WARP.md                     # Development guidelines
 ```
 
-## Development
+## Testing
 
-### Running Tests
+This project ships with a Jest test suite that validates the **math**, **protocol flow**, and **security properties** of the J-PAKE client, including zero-knowledge proofs, transcript/context binding, explicit key confirmation, and AEAD channel behavior.
+
+### Prerequisites
+
+* **Node.js ≥ 18** (for native ESM and WebCrypto).
+* From the repo root, tests are run **inside** the `client/` directory.
+
+### Install
 
 ```bash
-cd client
+cd client/
+npm install
+```
+
+### Run all tests
+
+```bash
 npm test
 ```
 
-### Building for Production
+This runs Jest in Node/ESM mode with WebCrypto enabled.
+
+### Run a single test file
 
 ```bash
-cd client
-npm run build
+npm test -- tests/jpake.test.js
 ```
 
-### Environment Variables
+### Watch mode (reruns on file changes)
 
-Server configuration:
-- `PORT`: Server port (default: 3001)
+```bash
+npm test -- --watch
+```
+
+### Project test layout
+
+```
+client/
+  src/
+    jpake.js                # JPAKEProtocol class (finite-field Group 14 + Schnorr NIZKs)
+    util/bytes.js           # utf8() and concatBytes() helpers (single source of truth)
+  tests/
+    jpake.test.js           # end-to-end + negative tests (ESM)
+    helpers.js              # test-only helpers (context + password pre-hash)
+    setup.mjs               # WebCrypto + TextEncoder shim for Node/Jest
+  jest.config.mjs           # Jest config (ESM)
+  package.json              # "type": "module" and test script
+```
+
+## What the tests cover
+
+### 1) Group Math & Subgroup Checks
+
+* Verifies the generator lies in the **order-q subgroup**: $g^q \equiv 1 \pmod p$ and $g \neq 1$.
+* Confirms subgroup membership checks behave as expected.
+
+**Why it matters:** J-PAKE and Schnorr proofs assume a **prime-order subgroup** to avoid cofactor attacks and to make proofs sound.
+
+### 2) Password → Scalar Mapping (HKDF)
+
+* Determinism for the **same password + room**.
+* Difference when **room/context** changes.
+
+**Why it matters:** Correctly maps a low-entropy password into a uniform scalar $s \in [1, q-1]$; context binding reduces cross-room reuse risks.
+
+### 3) Round Flows, Proofs, and Key Agreement
+
+* Full **two-round** exchange with Schnorr NIZKs per RFC 8235.
+* Both sides independently derive the **same session key** when passwords match.
+* **Explicit key confirmation** (KC\_1\_U / KC2) succeeds on match, fails on mismatch.
+
+**Why it matters:** Exercises the exact state machine and ensures active tampering or wrong passwords are detected before data flows.
+
+### 4) Negative Tests: Proofs & Transcript Binding
+
+* Rejects **tampered proofs** in Round 1 and Round 2.
+* **Context mismatch** causes Round-1 proof verification to fail (challenge binds context/transcript).
+
+**Why it matters:** Validates non-interactive zero-knowledge proofs are actually checked and that transcript/identity binding prevents replay/reflection.
+
+### 5) AEAD Channel Policy
+
+* **IV uniqueness** (random prefix + counter) and **replay/out-of-order** detection.
+* AAD binds **context + counter**; decrypt fails with wrong AAD/counter.
+* Detects **IV reuse**.
+
+**Why it matters:** Prevents catastrophic AES-GCM nonce reuse and ensures packets can’t be replayed or reordered undetected.
+
+### 6) State Machine Integrity
+
+* Disallows **Round-2** generation/processing before Round-1 completes.
+* Rejects out-of-order API calls (e.g., processing peer messages in the wrong phase).
+
+**Why it matters:** Cryptographic protocols are brittle; strict sequencing avoids subtle attacks and logic bugs.
+
+## Troubleshooting
+
+* **WebCrypto undefined**: The setup file (`tests/setup.mjs`) must run; confirm it’s listed in `setupFiles` and that Node ≥ 18 is used.
+* **“Cannot use import statement outside a module”**: Ensure `package.json` in `client/` has `"type": "module"` and that Jest runs with the provided `jest.config.mjs`.
+* **Top-level await / dynamic import errors**: Avoid top-level `await import(...)` in runtime modules. The provided setup uses only static imports.
 
 ## Security Considerations
 

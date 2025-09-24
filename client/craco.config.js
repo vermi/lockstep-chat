@@ -1,4 +1,4 @@
-module.exports = {
+export default {
   webpack: {
     configure: (webpackConfig) => {
       // Add fallbacks for Node.js core modules

@@ -241,6 +241,7 @@ class JPAKEProtocol {
   // map passwordHash bytes into Z_q scalar using HKDF to ensure proper distribution
   async passwordHashToScalar() {
     const info = utf8('JPAKE-pw-to-scalar');
+    const salt = utf8('lockstep/v1:pw-map');
     const baseKey = await crypto.subtle.importKey('raw', this.passwordHash, 'HKDF', false, ['deriveBits']);
 
     // Calculate the number of bytes needed to represent q, then convert to bits
@@ -249,7 +250,7 @@ class JPAKEProtocol {
     const derivedBitLength = Math.ceil(bitLength / 8) * 8;
 
     const bits = await crypto.subtle.deriveBits(
-      { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
+      { name: 'HKDF', hash: 'SHA-256', salt, info },
       baseKey,
       derivedBitLength
     );

@@ -241,3 +241,46 @@ describe("State machine integrity", () => {
   });
 });
 
+describe("RFC 8236 §2.2 compliance: UserID in ZKP challenge", () => {
+  it("rejects ZKP when proverID equals verifierID", async () => {
+    // This test verifies RFC 8236 §2.2 requirement:
+    // "Upon receiving a Schnorr NIZK proof, Alice shall check the prover's
+    // UserID is a valid identity and is different from her own identity."
+    const ctx = makeContext(sessionId, roomId, alice, bob);
+    const ph = await hashPassword("test", roomId);
+    const P = new JPAKEProtocol(ph, ctx, true, alice, bob);
+
+    // Generate a valid ZKP
+    const x = P.generateRandomExponent();
+    const value = P.modPow(P.g, x, P.p);
+    const zkp = await P.generateZKP(x, P.g, value, alice, bob, "test");
+
+    // Verify should succeed with different IDs
+    const valid = await P.verifyZKP(P.g, value, zkp, alice, bob, "test");
+    expect(valid).toBe(true);
+
+    // Verify should FAIL when proverID === verifierID (same user)
+    const invalid = await P.verifyZKP(P.g, value, zkp, alice, alice, "test");
+    expect(invalid).toBe(false);
+  });
+
+  it("includes UserID in challenge hash computation", async () => {
+    // Verify that changing UserID changes the challenge hash
+    const ctx = makeContext(sessionId, roomId, alice, bob);
+    const ph = await hashPassword("test", roomId);
+    const P = new JPAKEProtocol(ph, ctx, true, alice, bob);
+
+    const x = P.generateRandomExponent();
+    const value = P.modPow(P.g, x, P.p);
+
+    // Generate ZKP with alice->bob
+    const zkp1 = await P.generateZKP(x, P.g, value, alice, bob, "test");
+
+    // Generate ZKP with bob->alice (reversed IDs)
+    const zkp2 = await P.generateZKP(x, P.g, value, bob, alice, "test");
+
+    // The proofs should be different because UserIDs are part of challenge
+    expect(zkp1.V).not.toBe(zkp2.V);
+  });
+});
+

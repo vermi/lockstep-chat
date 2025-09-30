@@ -271,7 +271,6 @@ export class JPAKEProtocol {
     if (this.state !== 'round1_processed') throw new Error('Invalid state for round2 generation');
     if (!this.g1 || !this.peerG3 || !this.peerG4 || !this.x2) throw new Error('R2 preconditions');
 
-    const L = this.intLen;
     // Alice: combined = g1*g3*g4; Bob: combined = g1*g2*g3
     const combined = this.isAlice ?
       ((this.g1 * this.peerG3 % this.p) * this.peerG4 % this.p) :

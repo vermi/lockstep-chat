@@ -41,6 +41,13 @@ const io = new Server(server, {
 
 // ---------- UTILITY FUNCTIONS ----------
 
+// Logging utility
+function log(level, category, message, meta = {}) {
+  const timestamp = new Date().toISOString();
+  const metaStr = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
+  console.log(`[${timestamp}] [${level.toUpperCase()}] [${category}] ${message}${metaStr}`);
+}
+
 // Input validation and sanitization
 function validateRoomId(roomId) {
   if (!roomId || typeof roomId !== 'string') return { valid: false, error: 'Room ID must be a non-empty string' };
@@ -78,9 +85,12 @@ function getRoomParticipants(room) { return Array.from(room.participants.values(
 
 function addParticipant(roomId, username, socketId) {
   let room = getRoom(roomId); if (!room) room = createRoom(roomId);
-  if (room.participants.size >= 2 && !room.participants.has(socketId)) { console.log(`[ROOM] ${roomId} is full. Rejecting ${username}`); return { room, rejected: true }; }
+  if (room.participants.size >= 2 && !room.participants.has(socketId)) {
+    log('warn', 'ROOM', `Room full, rejecting user`, { roomId, username, socketId: socketId.substring(0, 8) });
+    return { room, rejected: true };
+  }
   room.participants.set(socketId, { username, joinedAt: Date.now() });
-  console.log(`[ROOM] ${username} joined ${roomId} (${room.participants.size}/2)`);
+  log('info', 'ROOM', `User joined`, { roomId, username, count: room.participants.size, socketId: socketId.substring(0, 8) });
   return { room, rejected: false };
 }
 
@@ -101,21 +111,33 @@ function removeParticipant(socketId) {
 // Room cleanup: Remove stale empty rooms periodically
 setInterval(() => {
   const now = Date.now();
+  let cleaned = 0;
   for (const [roomId, room] of rooms.entries()) {
     if (room.participants.size === 0 && (now - room.createdAt) > ROOM_TIMEOUT) {
-      console.log(`[CLEANUP] Removing stale room ${roomId}`);
       rooms.delete(roomId);
+      cleaned++;
     }
+  }
+  if (cleaned > 0) {
+    log('info', 'CLEANUP', `Removed stale rooms`, { count: cleaned, remaining: rooms.size });
   }
 }, 5 * 60 * 1000); // Check every 5 minutes
 
 io.on('connection', (socket) => {
+  const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address;
+  log('info', 'CONNECTION', `New socket connection`, { socketId: socket.id.substring(0, 8), ip: clientIp });
+
   // Message size middleware - validate all incoming messages
   socket.use((packet, next) => {
     const [event, data] = packet;
     const sizeCheck = validateMessageSize(data);
     if (!sizeCheck.valid) {
-      console.log(`[SECURITY] ${socket.id} sent oversized message: ${sizeCheck.error}`);
+      log('warn', 'SECURITY', `Oversized message rejected`, {
+        socketId: socket.id.substring(0, 8),
+        event,
+        size: JSON.stringify(data || {}).length,
+        ip: clientIp
+      });
       socket.emit('error', { message: sizeCheck.error });
       return next(new Error(sizeCheck.error));
     }
@@ -126,12 +148,14 @@ io.on('connection', (socket) => {
     // Validate and sanitize inputs
     const roomCheck = validateRoomId(roomId);
     if (!roomCheck.valid) {
+      log('warn', 'VALIDATION', `Invalid room ID`, { socketId: socket.id.substring(0, 8), roomId, error: roomCheck.error, ip: clientIp });
       socket.emit('error', { message: roomCheck.error });
       return;
     }
 
     const userCheck = validateUsername(username);
     if (!userCheck.valid) {
+      log('warn', 'VALIDATION', `Invalid username`, { socketId: socket.id.substring(0, 8), username, error: userCheck.error, ip: clientIp });
       socket.emit('error', { message: userCheck.error });
       return;
     }
@@ -144,6 +168,7 @@ io.on('connection', (socket) => {
     if (existingRoom) {
       const existingUsernames = getRoomParticipants(existingRoom);
       if (existingUsernames.includes(sanitizedUsername)) {
+        log('warn', 'ROOM', `Duplicate username rejected`, { socketId: socket.id.substring(0, 8), roomId: sanitizedRoomId, username: sanitizedUsername, ip: clientIp });
         socket.emit('error', { message: 'Username already taken in this room' });
         return;
       }
@@ -164,8 +189,12 @@ io.on('connection', (socket) => {
     socket.to(sanitizedRoomId).emit('participant_joined', { username: sanitizedUsername, participants });
 
     if (room.participants.size === 2) {
-      console.log(`[PROTOCOL] Room ${sanitizedRoomId} ready`);
       if (!room.sessionId) room.sessionId = randomBytes(16).toString('hex');
+      log('info', 'PROTOCOL', `Room ready, initiating J-PAKE`, {
+        roomId: sanitizedRoomId,
+        sessionId: room.sessionId.substring(0, 8),
+        participants: participants
+      });
       const participantsList = Array.from(room.participants.entries());
       const firstParticipantId = participantsList[0][0];
       const isInitiator = (socketId) => socketId === firstParticipantId;
@@ -214,9 +243,17 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const { removedUser, affectedRoom } = removeParticipant(socket.id);
     if (removedUser && affectedRoom) {
-      console.log(`[ROOM] ${removedUser.username} left ${affectedRoom.roomId}`);
+      log('info', 'ROOM', `User disconnected`, {
+        roomId: affectedRoom.roomId,
+        username: removedUser.username,
+        socketId: socket.id.substring(0, 8),
+        remaining: affectedRoom.room.participants.size,
+        ip: clientIp
+      });
       const participants = getRoomParticipants(affectedRoom.room);
       socket.to(affectedRoom.roomId).emit('participant_left', { username: removedUser.username, participants });
+    } else {
+      log('info', 'CONNECTION', `Socket disconnected`, { socketId: socket.id.substring(0, 8), ip: clientIp });
     }
   });
 });
@@ -237,12 +274,22 @@ function getUserFromSocket(socket) {
 function validateSocketInRoom(socket) {
   const user = getUserFromSocket(socket);
   if (!user) {
-    console.log(`[SECURITY] Unauthorized socket ${socket.id} attempted operation`);
+    const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address;
+    log('warn', 'SECURITY', `Unauthorized operation attempt`, {
+      socketId: socket.id.substring(0, 8),
+      ip: clientIp,
+      reason: 'Not in any room'
+    });
     socket.emit('error', { message: 'Not authorized - join a room first' });
     return null;
   }
   if (!socket.rooms.has(user.roomId)) {
-    console.log(`[SECURITY] Socket ${socket.id} not in claimed room ${user.roomId}`);
+    const clientIp = socket.handshake.headers['x-forwarded-for'] || socket.handshake.address;
+    log('warn', 'SECURITY', `Room authorization mismatch`, {
+      socketId: socket.id.substring(0, 8),
+      claimedRoom: user.roomId,
+      ip: clientIp
+    });
     socket.emit('error', { message: 'Not in room' });
     return null;
   }
@@ -275,6 +322,11 @@ const PORT = process.env.PORT || 3001;
 server.listen(PORT, '0.0.0.0', () => {
   const publicUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
   const wsUrl = publicUrl.replace(/^http/, 'ws');
-  console.log(`[SERVER] Lockstep Chat Server listening on ${publicUrl}`);
-  console.log(`[SERVER] WebSocket endpoint: ${wsUrl}`);
+  log('info', 'SERVER', `Lockstep Chat Server started`, {
+    port: PORT,
+    url: publicUrl,
+    wsUrl: wsUrl,
+    node: process.version,
+    env: process.env.NODE_ENV || 'development'
+  });
 });

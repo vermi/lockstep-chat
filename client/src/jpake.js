@@ -123,31 +123,39 @@ export class JPAKEProtocol {
   async _txHash() { const data = this._txParts.length ? concatBytes(...this._txParts) : new Uint8Array(0); const h = await crypto.subtle.digest('SHA-256', data); return new Uint8Array(h); }
   encodeCtr(ctr) { const out = new Uint8Array(8); for (let i = 7; i >= 0; i--) { out[i] = Number(ctr & 0xffn); ctr >>= 8n; } return out; }
 
-  // ----- ZKP challenge (binds context + transcript-so-far) -----
-  async challengeHash(generator, value, V, label) {
+  // ----- ZKP challenge (binds context + transcript-so-far + UserIDs per RFC 8236 §2.2) -----
+  async challengeHash(generator, value, V, proverID, verifierID, label) {
     const L = this.intLen; const th = await this._txHash();
     const h = await crypto.subtle.digest('SHA-256', concatBytes(
-      bigIntToBytes(this.p, L), bigIntToBytes(this.q, L),
-      bigIntToBytes(generator, L), bigIntToBytes(value, L), bigIntToBytes(V, L),
-      this.contextBytes, th, utf8(label)
+      bigIntToBytes(generator, L),       // g (base generator)
+      bigIntToBytes(V, L),                // V = g^v (commitment)
+      bigIntToBytes(value, L),            // D = g^d (the value being proven)
+      utf8(proverID),                     // UserID of prover (RFC 8236 requirement)
+      utf8(verifierID),                   // UserID of verifier (for binding)
+      this.contextBytes,                  // Session context
+      th,                                 // Transcript hash
+      utf8(label)                         // Protocol phase label
     ));
     return bytesToBigInt(new Uint8Array(h)) % this.q;
   }
-  async generateZKP(exponent, generator, value, label) {
+  async generateZKP(exponent, generator, value, proverID, verifierID, label) {
     const v = this.generateRandomExponentAllowZero();
     const V = this.modPow(generator, v, this.p);
-    const h = await this.challengeHash(generator, value, V, label);
+    const h = await this.challengeHash(generator, value, V, proverID, verifierID, label);
     let r = (v - (exponent * h)) % this.q;
     if (r < 0n) r += this.q;
     return { V: V.toString(16), r: r.toString(16) };
   }
-  async verifyZKP(generator, value, zkp, label) {
+  async verifyZKP(generator, value, zkp, proverID, verifierID, label) {
+    // RFC 8236 §2.2: Verify prover's UserID is different from verifier's identity
+    if (proverID === verifierID) return false;
+
     const V = BigInt('0x' + zkp.V);
     const r = BigInt('0x' + zkp.r);
     // Verify V is in the correct subgroup
     if (!this.inQSubgroup(V)) return false;
 
-    const h = await this.challengeHash(generator, value, V, label);
+    const h = await this.challengeHash(generator, value, V, proverID, verifierID, label);
     const gR = this.modPow(generator, r, this.p);
     const xH = this.modPow(value, h, this.p);
     return ((gR * xH) % this.p) === V;
@@ -168,8 +176,11 @@ export class JPAKEProtocol {
       throw new Error('Generated values not in subgroup');
     }
 
-    const zkp1 = await this.generateZKP(this.x1, this.g, this.g1, 'round1/x1');
-    const zkp2 = await this.generateZKP(this.x2, this.g, this.g2, 'round1/x2');
+    // Generate ZKPs with proverID (our name) and verifierID (peer name)
+    const myName = this.isAlice ? this.aliceName : this.bobName;
+    const peerName = this.isAlice ? this.bobName : this.aliceName;
+    const zkp1 = await this.generateZKP(this.x1, this.g, this.g1, myName, peerName, 'round1/x1');
+    const zkp2 = await this.generateZKP(this.x2, this.g, this.g2, myName, peerName, 'round1/x2');
     // stage R1|OUT; we will append after we verify peer R1 so both sides hash same bytes
     this._r1_out = { g1: this.g1, g2: this.g2, zkp1, zkp2 };
     this.state = 'round1_generated';
@@ -188,10 +199,13 @@ export class JPAKEProtocol {
     }
     if (this.peerG4 === 1n) throw new Error('Peer second generator is identity');
 
-    if (!await this.verifyZKP(this.g, this.peerG3, peerData.zkp1, 'round1/x1')) {
+    // Verify ZKPs with proverID (peer name) and verifierID (our name)
+    const myName = this.isAlice ? this.aliceName : this.bobName;
+    const peerName = this.isAlice ? this.bobName : this.aliceName;
+    if (!await this.verifyZKP(this.g, this.peerG3, peerData.zkp1, peerName, myName, 'round1/x1')) {
       throw new Error('R1 ZKP1 fail');
     }
-    if (!await this.verifyZKP(this.g, this.peerG4, peerData.zkp2, 'round1/x2')) {
+    if (!await this.verifyZKP(this.g, this.peerG4, peerData.zkp2, peerName, myName, 'round1/x2')) {
       throw new Error('R1 ZKP2 fail');
     }
 
@@ -272,7 +286,10 @@ export class JPAKEProtocol {
     // Verify the result is in the correct subgroup and not identity
     if (!this.inQSubgroup(AorB) || AorB === 1n) throw new Error('AorB not valid');
 
-    const zkp = await this.generateZKP(x2s, combined, AorB, 'round2/x2s');
+    // Generate ZKP with proverID (our name) and verifierID (peer name)
+    const myName = this.isAlice ? this.aliceName : this.bobName;
+    const peerName = this.isAlice ? this.bobName : this.aliceName;
+    const zkp = await this.generateZKP(x2s, combined, AorB, myName, peerName, 'round2/x2s');
     this.g3 = combined;
     this.g4 = AorB;
     this._r2_out = { val: AorB, zkp };
@@ -302,7 +319,10 @@ export class JPAKEProtocol {
       throw new Error('Peer combined not in subgroup');
     }
 
-    if (!await this.verifyZKP(peerCombined, this.peerRound2, peerData.zkpA, 'round2/x2s')) {
+    // Verify ZKP with proverID (peer name) and verifierID (our name)
+    const myName = this.isAlice ? this.aliceName : this.bobName;
+    const peerName = this.isAlice ? this.bobName : this.aliceName;
+    if (!await this.verifyZKP(peerCombined, this.peerRound2, peerData.zkpA, peerName, myName, 'round2/x2s')) {
       throw new Error('R2 ZKP fail');
     }
 

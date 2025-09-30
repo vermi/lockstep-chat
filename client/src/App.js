@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import io from 'socket.io-client';
-import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay } from 'react-icons/fa';
+import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay, FaExclamationCircle } from 'react-icons/fa';
 import './App.css';
 import { JPAKEProtocol } from './jpake.js';
 
@@ -28,7 +28,10 @@ function App() {
   const [logs, setLogs] = useState([]);
   const [theme, setTheme] = useState('light');
   const [showSecurityTooltip, setShowSecurityTooltip] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [messageError, setMessageError] = useState('');
   const encoder = new TextEncoder();
+  const kcTimeoutRef = useRef(null);
 
   // SecurityTooltip component
   const SecurityTooltip = ({ visible, serverUrl, onClose }) => {
@@ -246,15 +249,19 @@ function App() {
       try {
         // Peer is Alice for KC1
         const ok = await (jpakeRef || jpake).kcVerifyKC1U(true, tag);
-        if (!ok) throw new Error('KC1 tag mismatch');
+        if (!ok) throw new Error('KC1 tag mismatch - incorrect password?');
         addLog('Key confirmation (KC_1_U) verified. Sending KC2...', 'success');
         const tag2 = await (jpakeRef || jpake).kcTagKC1U(false); // Send Bob tag as KC2
         newSocket.emit('kc2', { tag: tag2 });
         addLog('Session key established!', 'success');
+        if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
         setKeyEstablished(true);
         setProtocolState('complete');
       } catch (err) {
         addLog(`Key confirmation failed: ${err.message}`, 'error');
+        if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
+        setFormError('Key confirmation failed - incorrect password?');
+        setTimeout(() => handleDisconnect(), 2000);
       }
     });
 
@@ -262,12 +269,16 @@ function App() {
       try {
         // Peer is Bob for KC2
         const ok = await (jpakeRef || jpake).kcVerifyKC1U(false, tag);
-        if (!ok) throw new Error('KC2 tag mismatch');
+        if (!ok) throw new Error('KC2 tag mismatch - incorrect password?');
         addLog('Key confirmation (KC_1_U) verified. Session established!', 'success');
+        if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
         setKeyEstablished(true);
         setProtocolState('complete');
       } catch (err) {
         addLog(`Key confirmation failed: ${err.message}`, 'error');
+        if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
+        setFormError('Key confirmation failed - incorrect password?');
+        setTimeout(() => handleDisconnect(), 2000);
       }
     });
 
@@ -291,7 +302,13 @@ function App() {
     });
 
     newSocket.on('error', (error) => {
-      addLog(`Socket error: ${error}`, 'error');
+      const errorMsg = error?.message || error || 'Unknown error';
+      addLog(`Socket error: ${errorMsg}`, 'error');
+
+      // Show user-friendly error in form if not yet joined
+      if (!joined) {
+        setFormError(errorMsg);
+      }
     });
 
     setSocket(newSocket);
@@ -366,6 +383,16 @@ function App() {
       addLog('Round 2 data verified successfully', 'success');
       addLog('Deriving session keys...', 'info');
 
+      // Start KC timeout (30 seconds)
+      if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
+      kcTimeoutRef.current = setTimeout(() => {
+        if (!keyEstablished) {
+          addLog('Key confirmation timeout - incorrect password?', 'error');
+          setFormError('Key confirmation timeout - incorrect password?');
+          setTimeout(() => handleDisconnect(), 2000);
+        }
+      }, 30000);
+
       // Use deterministic role to avoid deadlock: Alice sends KC1 first
       if ((jpakeToUse).isAlice) {
         addLog('Sending key confirmation (KC_1_U)...', 'info');
@@ -386,7 +413,18 @@ function App() {
       return;
     }
 
+    // Validate message size (50KB limit to match server)
+    const messageSize = new TextEncoder().encode(inputMessage).length;
+    const MAX_MESSAGE_SIZE = 48000; // Slightly under 50KB to account for encryption overhead
+    if (messageSize > MAX_MESSAGE_SIZE) {
+      const sizeKB = (messageSize / 1024).toFixed(1);
+      const maxKB = (MAX_MESSAGE_SIZE / 1024).toFixed(1);
+      setMessageError(`Message too large (${sizeKB} KB / ${maxKB} KB max)`);
+      return;
+    }
+
     try {
+      setMessageError(''); // Clear any previous errors
       const { b64, ctr } = await jpake.encrypt(inputMessage);
       socket.emit('secure_message', { message: b64, ctr });
       setMessages(prev => [...prev, {
@@ -399,6 +437,7 @@ function App() {
     } catch (err) {
       console.error('Failed to send message:', err);
       addLog(`Failed to send message: ${err.message}`, 'error');
+      setMessageError(`Failed to send: ${err.message}`);
     }
   };
 
@@ -412,6 +451,12 @@ function App() {
       jpake.cleanup();
     }
 
+    // Clear KC timeout if exists
+    if (kcTimeoutRef.current) {
+      clearTimeout(kcTimeoutRef.current);
+      kcTimeoutRef.current = null;
+    }
+
     setConnected(false);
     setJoined(false);
     setKeyEstablished(false);
@@ -420,6 +465,8 @@ function App() {
     setMessages([]);
     setLogs([]);
     setPassword('');
+    setFormError('');
+    setMessageError('');
   };
 
   return (
@@ -433,9 +480,15 @@ function App() {
           <div className="setup-container">
             <h2 className="setup-title">Join Secure Room</h2>
             <p className="setup-subtitle">Enter credentials to establish encrypted communication</p>
-            <div className="form-group"><label className="form-label">Username</label><input className="form-input" type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Enter your username" /></div>
-            <div className="form-group"><label className="form-label">Room ID</label><input className="form-input" type="text" value={roomId} onChange={(e) => setRoomId(e.target.value)} placeholder="Enter room ID" /></div>
-            <div className="form-group"><label className="form-label">Shared Password</label><input className="form-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter shared password" /></div>
+            {formError && (
+              <div className="form-error">
+                <FaExclamationCircle className="form-error-icon" />
+                <span>{formError}</span>
+              </div>
+            )}
+            <div className="form-group"><label className="form-label">Username</label><input className="form-input" type="text" value={username} onChange={(e) => { setUsername(e.target.value); setFormError(''); }} placeholder="Enter your username" /></div>
+            <div className="form-group"><label className="form-label">Room ID</label><input className="form-input" type="text" value={roomId} onChange={(e) => { setRoomId(e.target.value); setFormError(''); }} placeholder="Enter room ID" /></div>
+            <div className="form-group"><label className="form-label">Shared Password</label><input className="form-input" type="password" value={password} onChange={(e) => { setPassword(e.target.value); setFormError(''); }} placeholder="Enter shared password" /></div>
             <button onClick={handleJoin} className="btn btn-primary"><FaPlay style={{ marginRight: '0.5rem', fontSize: '0.875rem' }} />Join Room</button>
           </div>
         ) : keyEstablished ? (
@@ -467,8 +520,16 @@ function App() {
               ))}
             </div>
             <div className="message-input-container">
-              <input className="message-input" type="text" value={inputMessage} onChange={(e) => setInputMessage(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendMessage()} placeholder="Type encrypted message..." />
-              <button onClick={sendMessage} className="send-button" aria-label="Send message"><FaPaperPlane /></button>
+              {messageError && (
+                <div className="message-error">
+                  <FaExclamationCircle className="message-error-icon" />
+                  <span>{messageError}</span>
+                </div>
+              )}
+              <div className="message-input-wrapper">
+                <input className="message-input" type="text" value={inputMessage} onChange={(e) => { setInputMessage(e.target.value); setMessageError(''); }} onKeyDown={(e) => e.key === 'Enter' && sendMessage()} placeholder="Type encrypted message..." />
+                <button onClick={sendMessage} className="send-button" aria-label="Send message"><FaPaperPlane /></button>
+              </div>
             </div>
           </div>
         ) : (

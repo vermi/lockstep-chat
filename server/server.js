@@ -30,7 +30,7 @@ if (!CLIENT_ORIGINS.includes('http://localhost:3000')) {
 }
 
 app.use(cors({ origin: CLIENT_ORIGINS, methods: ['GET', 'POST'] }));
-app.use(express.json());
+app.use(express.json({ limit: '10kb' })); // Limit JSON payload size
 
 // ---------- HTTP + SOCKET.IO ----------
 const server = http.createServer(app);
@@ -39,9 +39,38 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
 });
 
-// ---------------- YOUR CODE (unchanged) ----------------
+// ---------- UTILITY FUNCTIONS ----------
+
+// Input validation and sanitization
+function validateRoomId(roomId) {
+  if (!roomId || typeof roomId !== 'string') return { valid: false, error: 'Room ID must be a non-empty string' };
+  if (roomId.length < 1 || roomId.length > 64) return { valid: false, error: 'Room ID must be 1-64 characters' };
+  if (!/^[a-zA-Z0-9_-]+$/.test(roomId)) return { valid: false, error: 'Room ID contains invalid characters' };
+  return { valid: true, sanitized: roomId };
+}
+
+function validateUsername(username) {
+  if (!username || typeof username !== 'string') return { valid: false, error: 'Username must be a non-empty string' };
+  if (username.length < 1 || username.length > 32) return { valid: false, error: 'Username must be 1-32 characters' };
+  // Remove potentially dangerous characters
+  const sanitized = username.replace(/[<>]/g, '').trim();
+  if (sanitized.length === 0) return { valid: false, error: 'Username cannot be empty after sanitization' };
+  return { valid: true, sanitized };
+}
+
+// Message size validation
+function validateMessageSize(data, maxSize = 50000) {
+  const dataStr = JSON.stringify(data || {});
+  if (dataStr.length > maxSize) {
+    return { valid: false, error: `Message too large (${dataStr.length} bytes, max ${maxSize})` };
+  }
+  return { valid: true };
+}
+
+// ---------- ROOM MANAGEMENT ----------
 
 const rooms = new Map();
+const ROOM_TIMEOUT = 60 * 60 * 1000; // 1 hour
 
 function createRoom(roomId) { rooms.set(roomId, { participants: new Map(), createdAt: Date.now(), sessionId: null }); return rooms.get(roomId); }
 function getRoom(roomId) { return rooms.get(roomId); }
@@ -69,24 +98,73 @@ function removeParticipant(socketId) {
   return { removedUser, affectedRoom };
 }
 
+// Room cleanup: Remove stale empty rooms periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [roomId, room] of rooms.entries()) {
+    if (room.participants.size === 0 && (now - room.createdAt) > ROOM_TIMEOUT) {
+      console.log(`[CLEANUP] Removing stale room ${roomId}`);
+      rooms.delete(roomId);
+    }
+  }
+}, 5 * 60 * 1000); // Check every 5 minutes
+
 io.on('connection', (socket) => {
+  // Message size middleware - validate all incoming messages
+  socket.use((packet, next) => {
+    const [event, data] = packet;
+    const sizeCheck = validateMessageSize(data);
+    if (!sizeCheck.valid) {
+      console.log(`[SECURITY] ${socket.id} sent oversized message: ${sizeCheck.error}`);
+      socket.emit('error', { message: sizeCheck.error });
+      return next(new Error(sizeCheck.error));
+    }
+    next();
+  });
+
   socket.on('join_room', ({ roomId, username }) => {
-    // optionally track directly to avoid O(n) scans:
-    socket.data.roomId = roomId;
-    socket.data.username = username;
+    // Validate and sanitize inputs
+    const roomCheck = validateRoomId(roomId);
+    if (!roomCheck.valid) {
+      socket.emit('error', { message: roomCheck.error });
+      return;
+    }
+
+    const userCheck = validateUsername(username);
+    if (!userCheck.valid) {
+      socket.emit('error', { message: userCheck.error });
+      return;
+    }
+
+    const sanitizedRoomId = roomCheck.sanitized;
+    const sanitizedUsername = userCheck.sanitized;
+
+    // Check for duplicate usernames in room
+    const existingRoom = getRoom(sanitizedRoomId);
+    if (existingRoom) {
+      const existingUsernames = getRoomParticipants(existingRoom);
+      if (existingUsernames.includes(sanitizedUsername)) {
+        socket.emit('error', { message: 'Username already taken in this room' });
+        return;
+      }
+    }
+
+    // Track on socket for fast lookup
+    socket.data.roomId = sanitizedRoomId;
+    socket.data.username = sanitizedUsername;
 
     const currentRooms = Array.from(socket.rooms); currentRooms.forEach(room => { if (room !== socket.id) socket.leave(room); });
-    socket.join(roomId);
+    socket.join(sanitizedRoomId);
 
-    const { room, rejected } = addParticipant(roomId, username, socket.id);
-    if (rejected) { socket.emit('room_full'); socket.leave(roomId); return; }
+    const { room, rejected } = addParticipant(sanitizedRoomId, sanitizedUsername, socket.id);
+    if (rejected) { socket.emit('room_full'); socket.leave(sanitizedRoomId); return; }
     const participants = getRoomParticipants(room);
 
-    socket.emit('room_joined', { roomId, participantCount: room.participants.size, participants });
-    socket.to(roomId).emit('participant_joined', { username, participants });
+    socket.emit('room_joined', { roomId: sanitizedRoomId, participantCount: room.participants.size, participants });
+    socket.to(sanitizedRoomId).emit('participant_joined', { username: sanitizedUsername, participants });
 
     if (room.participants.size === 2) {
-      console.log(`[PROTOCOL] Room ${roomId} ready`);
+      console.log(`[PROTOCOL] Room ${sanitizedRoomId} ready`);
       if (!room.sessionId) room.sessionId = randomBytes(16).toString('hex');
       const participantsList = Array.from(room.participants.entries());
       const firstParticipantId = participantsList[0][0];
@@ -103,14 +181,33 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('jpake_round1', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('jpake_round1', data); });
-  socket.on('jpake_round2', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('jpake_round2', data); });
+  socket.on('jpake_round1', (data) => {
+    const u = validateSocketInRoom(socket);
+    if (!u) return;
+    socket.to(u.roomId).emit('jpake_round1', data);
+  });
 
-  socket.on('kc1', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('kc1', { tag: data.tag }); });
-  socket.on('kc2', (data) => { const u = getUserFromSocket(socket); if (!u) return; socket.to(u.roomId).emit('kc2', { tag: data.tag }); });
+  socket.on('jpake_round2', (data) => {
+    const u = validateSocketInRoom(socket);
+    if (!u) return;
+    socket.to(u.roomId).emit('jpake_round2', data);
+  });
+
+  socket.on('kc1', (data) => {
+    const u = validateSocketInRoom(socket);
+    if (!u) return;
+    socket.to(u.roomId).emit('kc1', { tag: data.tag });
+  });
+
+  socket.on('kc2', (data) => {
+    const u = validateSocketInRoom(socket);
+    if (!u) return;
+    socket.to(u.roomId).emit('kc2', { tag: data.tag });
+  });
 
   socket.on('secure_message', (data) => {
-    const u = getUserFromSocket(socket); if (!u) return;
+    const u = validateSocketInRoom(socket);
+    if (!u) return;
     socket.to(u.roomId).emit('secure_message', { sender: u.username, message: data.message, ctr: data.ctr });
   });
 
@@ -136,11 +233,38 @@ function getUserFromSocket(socket) {
   return null;
 }
 
+// Validate socket is authorized for room operations
+function validateSocketInRoom(socket) {
+  const user = getUserFromSocket(socket);
+  if (!user) {
+    console.log(`[SECURITY] Unauthorized socket ${socket.id} attempted operation`);
+    socket.emit('error', { message: 'Not authorized - join a room first' });
+    return null;
+  }
+  if (!socket.rooms.has(user.roomId)) {
+    console.log(`[SECURITY] Socket ${socket.id} not in claimed room ${user.roomId}`);
+    socket.emit('error', { message: 'Not in room' });
+    return null;
+  }
+  return user;
+}
+
 // ---------- API ----------
 app.get('/', (req, res) => res.send('OK'));
+
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    uptime: process.uptime(),
+    memory: process.memoryUsage(),
+    timestamp: new Date().toISOString()
+  });
+});
+
 app.get('/api/status', (req, res) => {
   res.json({ status: 'online', rooms: rooms.size, totalParticipants: Array.from(rooms.values()).reduce((s, r) => s + r.participants.size, 0) });
 });
+
 app.get('/api/rooms', (req, res) => {
   const roomList = Array.from(rooms.entries()).map(([roomId, room]) => ({ roomId, participants: getRoomParticipants(room), createdAt: room.createdAt }));
   res.json(roomList);

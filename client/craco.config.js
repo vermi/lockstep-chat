@@ -12,8 +12,13 @@ export default {
         "buffer": false,
         "process": false
       };
-      
+
       return webpackConfig;
+    },
+  },
+  devServer: {
+    setupMiddlewares: (middlewares) => {
+      return middlewares;
     },
   },
 };

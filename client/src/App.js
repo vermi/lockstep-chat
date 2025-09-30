@@ -78,6 +78,7 @@ function App() {
   const [lastMessageSent, setLastMessageSent] = useState(null);
   const [usernameValidation, setUsernameValidation] = useState({ valid: null, message: '' });
   const [roomIdValidation, setRoomIdValidation] = useState({ valid: null, message: '' });
+  const [messageCounters, setMessageCounters] = useState({ sent: 0, received: 0 });
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
 
@@ -87,22 +88,25 @@ function App() {
 
     const getProtocolStatusText = () => {
       switch (protocolState) {
-        case 'complete': return 'Secure Session Active';
-        case 'kc1_sent': case 'kc_wait': return 'Finalizing Encryption';
-        case 'round2_sent': case 'round2_wait': return 'Negotiating Keys';
-        case 'round1_sent': return 'Establishing Protocol';
-        case 'ready': return 'Initializing Security';
-        default: return 'Security Pending';
+        case 'complete': return 'Session Key Derived';
+        case 'kc1_sent': case 'kc_wait': return 'Key Confirmation';
+        case 'round2_sent': case 'round2_wait': return 'Computing Shared Secret';
+        case 'round1_sent': return 'Exchanging Public Values';
+        case 'ready': return 'Protocol Ready';
+        default: return 'Not Established';
       }
     };
 
     const getEncryptionDetails = () => {
       if (!keyEstablished || !jpake) return null;
       return {
-        algorithm: 'AES-256-GCM',
+        cipher: 'AES-256-GCM',
+        keyDerivation: 'HKDF-SHA256',
         keyExchange: 'J-PAKE (RFC 8236)',
-        forward: 'Perfect Forward Secrecy',
-        authentication: 'HMAC-SHA256'
+        keyConfirmation: 'HMAC-SHA256',
+        messagesSent: messageCounters.sent,
+        messagesReceived: messageCounters.received,
+        aadBinding: 'Counter + Context'
       };
     };
 
@@ -147,26 +151,44 @@ function App() {
             {encryptionDetails && (
               <>
                 <div className="security-separator"></div>
-                <div className="security-section-title">Encryption Details</div>
-                
+                <div className="security-section-title">Cryptographic Details</div>
+
                 <div className="security-detail">
                   <label>Cipher:</label>
-                  <span className="security-value">{encryptionDetails.algorithm}</span>
+                  <span className="security-value">{encryptionDetails.cipher}</span>
                 </div>
-                
+
+                <div className="security-detail">
+                  <label>Key Derivation:</label>
+                  <span className="security-value">{encryptionDetails.keyDerivation}</span>
+                </div>
+
                 <div className="security-detail">
                   <label>Key Exchange:</label>
                   <span className="security-value">{encryptionDetails.keyExchange}</span>
                 </div>
-                
+
                 <div className="security-detail">
-                  <label>Forward Secrecy:</label>
-                  <span className="security-value">{encryptionDetails.forward}</span>
+                  <label>Key Confirmation:</label>
+                  <span className="security-value">{encryptionDetails.keyConfirmation}</span>
                 </div>
-                
+
                 <div className="security-detail">
-                  <label>Authentication:</label>
-                  <span className="security-value">{encryptionDetails.authentication}</span>
+                  <label>AAD Binding:</label>
+                  <span className="security-value">{encryptionDetails.aadBinding}</span>
+                </div>
+
+                <div className="security-separator"></div>
+                <div className="security-section-title">Session Statistics</div>
+
+                <div className="security-detail">
+                  <label>Messages Sent:</label>
+                  <span className="security-value">{encryptionDetails.messagesSent}</span>
+                </div>
+
+                <div className="security-detail">
+                  <label>Messages Received:</label>
+                  <span className="security-value">{encryptionDetails.messagesReceived}</span>
                 </div>
               </>
             )}
@@ -412,6 +434,7 @@ function App() {
             timestamp: new Date(),
             isSelf: false
           }]);
+          setMessageCounters(prev => ({ ...prev, received: prev.received + 1 }));
         } catch (err) {
           addLog(`Failed to decrypt message: ${err.message}`, 'error');
         }
@@ -554,6 +577,7 @@ function App() {
         timestamp: now,
         isSelf: true
       }]);
+      setMessageCounters(prev => ({ ...prev, sent: prev.sent + 1 }));
       setLastMessageSent(now);
       setInputMessage('');
     } catch (err) {
@@ -596,6 +620,7 @@ function App() {
     setFormError('');
     setMessageError('');
     setIsJoining(false);
+    setMessageCounters({ sent: 0, received: 0 });
   };
 
   return (

@@ -254,8 +254,15 @@ lockstep-chat/
 │   │   ├── index.html          # HTML template
 │   │   └── favicon.ico         # Application icon
 │   ├── src/
-│   │   ├── App.js              # Main component with J-PAKE
+│   │   ├── components/         # React components
+│   │   │   └── SecurityTooltip.js  # Security details modal
+│   │   ├── utils/              # Utility modules
+│   │   │   ├── validation.js   # Input validation
+│   │   │   ├── crypto.js       # Cryptographic utilities
+│   │   │   └── time.js         # Time formatting
+│   │   ├── App.js              # Main application component
 │   │   ├── App.css             # Styles with theme support
+│   │   ├── jpake.js            # J-PAKE protocol implementation
 │   │   └── index.js            # React entry point
 │   └── package.json            # Client dependencies
 ├── server/                      # Node.js backend
@@ -418,6 +425,14 @@ MIT License - see LICENSE file for details
 - Socket.IO team for real-time capabilities
 
 ## Changelog
+
+### Version 2.1.0 - Code Organization and Documentation
+- Refactored: Extracted utility functions into dedicated modules (validation, crypto, time)
+- Refactored: Extracted SecurityTooltip component for better maintainability
+- Improved: Added comprehensive JSDoc documentation to all exported functions
+- Improved: Added inline comments explaining critical cryptographic operations
+- Fixed: Corrected secureClear() to properly document JavaScript string immutability
+- Enhanced: Better separation of concerns and code organization
 
 ### Version 2.0.0 - Protocol Hardening and Interop
 - Changed: HKDF(SHA-256)-based key separation for `encKey`/`macKey`; dedicated key `k'` for key confirmation

@@ -3,49 +3,10 @@ import io from 'socket.io-client';
 import { FaLock, FaMoon, FaSun, FaPaperPlane, FaUsers, FaShieldAlt, FaSignOutAlt, FaPlay, FaExclamationCircle, FaEye, FaEyeSlash, FaCopy, FaCheck, FaSpinner, FaCheckCircle, FaTimesCircle } from 'react-icons/fa';
 import './App.css';
 import { JPAKEProtocol } from './jpake.js';
-
-// ===== Password pre-hash (for s mapping) =====
-const hashPassword = async (password, salt) => {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(`room:${salt}\x00pw:${password}`);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  return new Uint8Array(hashBuffer);
-};
-
-// ===== Utility functions =====
-const getRelativeTime = (timestamp) => {
-  const now = new Date();
-  const msgDate = new Date(timestamp);
-  const diffMs = now - msgDate;
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHour = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHour / 24);
-
-  if (diffSec < 60) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHour < 24) return `${diffHour}h ago`;
-  if (diffDay < 7) return `${diffDay}d ago`;
-  return msgDate.toLocaleDateString();
-};
-
-const calculateMessageSize = (text) => {
-  return new TextEncoder().encode(text).length;
-};
-
-const validateRoomId = (roomId) => {
-  if (!roomId) return { valid: null, message: '' };
-  if (roomId.length < 1 || roomId.length > 64) return { valid: false, message: 'Room ID must be 1-64 characters' };
-  if (!/^[a-zA-Z0-9_-]+$/.test(roomId)) return { valid: false, message: 'Only letters, numbers, - and _ allowed' };
-  return { valid: true, message: 'Valid room ID' };
-};
-
-const validateUsername = (username) => {
-  if (!username) return { valid: null, message: '' };
-  if (username.length < 1 || username.length > 32) return { valid: false, message: 'Username must be 1-32 characters' };
-  if (/[<>]/.test(username)) return { valid: false, message: 'Cannot contain < or >' };
-  return { valid: true, message: 'Valid username' };
-};
+import { hashPassword, calculateMessageSize } from './utils/crypto.js';
+import { getRelativeTime } from './utils/time.js';
+import { validateRoomId, validateUsername } from './utils/validation.js';
+import SecurityTooltip from './components/SecurityTooltip.js';
 
 function App() {
   const [username, setUsername] = useState('');
@@ -82,125 +43,8 @@ function App() {
   const messagesEndRef = useRef(null);
   const messagesContainerRef = useRef(null);
 
-  // SecurityTooltip component
-  const SecurityTooltip = ({ visible, serverUrl, onClose }) => {
-    if (!visible) return null;
-
-    const getProtocolStatusText = () => {
-      switch (protocolState) {
-        case 'complete': return 'Session Key Derived';
-        case 'kc1_sent': case 'kc_wait': return 'Key Confirmation';
-        case 'round2_sent': case 'round2_wait': return 'Computing Shared Secret';
-        case 'round1_sent': return 'Exchanging Public Values';
-        case 'ready': return 'Protocol Ready';
-        default: return 'Not Established';
-      }
-    };
-
-    const getEncryptionDetails = () => {
-      if (!keyEstablished || !jpake) return null;
-      return {
-        cipher: 'AES-256-GCM',
-        keyDerivation: 'HKDF-SHA256',
-        keyExchange: 'J-PAKE (RFC 8236)',
-        keyConfirmation: 'HMAC-SHA256',
-        messagesSent: messageCounters.sent,
-        messagesReceived: messageCounters.received,
-        aadBinding: 'Counter + Context'
-      };
-    };
-
-    const encryptionDetails = getEncryptionDetails();
-
-    return (
-      <div className="security-tooltip-overlay" onClick={onClose}>
-        <div className="security-tooltip" onClick={(e) => e.stopPropagation()}>
-          <div className="security-tooltip-header">
-            <FaShieldAlt className="security-tooltip-icon" />
-            <h3>Connection Security Details</h3>
-          </div>
-          
-          <div className="security-tooltip-content">
-            <div className="security-detail">
-              <label>Server Connection:</label>
-              <span className="security-value">{serverUrl || 'Unknown'}</span>
-            </div>
-            
-            <div className="security-detail">
-              <label>Connection Status:</label>
-              <span className={`security-status ${connected ? 'connected' : 'disconnected'}`}>
-                {connected ? 'Connected' : 'Disconnected'}
-              </span>
-            </div>
-            
-            <div className="security-detail">
-              <label>Protocol Status:</label>
-              <span className="security-value">{getProtocolStatusText()}</span>
-            </div>
-            
-            <div className="security-detail">
-              <label>Room ID:</label>
-              <span className="security-value">{roomId}</span>
-            </div>
-            
-            <div className="security-detail">
-              <label>Participants:</label>
-              <span className="security-value">{participants.join(', ') || 'None'}</span>
-            </div>
-            
-            {encryptionDetails && (
-              <>
-                <div className="security-separator"></div>
-                <div className="security-section-title">Cryptographic Details</div>
-
-                <div className="security-detail">
-                  <label>Cipher:</label>
-                  <span className="security-value">{encryptionDetails.cipher}</span>
-                </div>
-
-                <div className="security-detail">
-                  <label>Key Derivation:</label>
-                  <span className="security-value">{encryptionDetails.keyDerivation}</span>
-                </div>
-
-                <div className="security-detail">
-                  <label>Key Exchange:</label>
-                  <span className="security-value">{encryptionDetails.keyExchange}</span>
-                </div>
-
-                <div className="security-detail">
-                  <label>Key Confirmation:</label>
-                  <span className="security-value">{encryptionDetails.keyConfirmation}</span>
-                </div>
-
-                <div className="security-detail">
-                  <label>AAD Binding:</label>
-                  <span className="security-value">{encryptionDetails.aadBinding}</span>
-                </div>
-
-                <div className="security-separator"></div>
-                <div className="security-section-title">Session Statistics</div>
-
-                <div className="security-detail">
-                  <label>Messages Sent:</label>
-                  <span className="security-value">{encryptionDetails.messagesSent}</span>
-                </div>
-
-                <div className="security-detail">
-                  <label>Messages Received:</label>
-                  <span className="security-value">{encryptionDetails.messagesReceived}</span>
-                </div>
-              </>
-            )}
-          </div>
-          
-          <div className="security-tooltip-footer">
-            <small>End-to-end encrypted communication</small>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  // Store server URL for security tooltip
+  const [serverUrl, setServerUrl] = useState('');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -280,15 +124,18 @@ function App() {
     }
   };
 
+  /**
+   * Add a log entry for protocol events and debugging.
+   */
   const addLog = useCallback((message, type = 'info') => {
     const timestamp = new Date().toLocaleTimeString();
     setLogs(prev => [...prev, { timestamp, message, type }]);
     console.log(`[${type}] ${message}`);
   }, []);
 
-  // Store server URL for tooltip
-  const [serverUrl, setServerUrl] = useState('');
-
+  /**
+   * Handle room join: connect to server, hash password, setup socket listeners.
+   */
   const handleJoin = async () => {
     if (!username || !roomId || !password) {
       addLog('Please fill in all fields', 'error');
@@ -457,6 +304,11 @@ function App() {
     setSocket(newSocket);
   };
 
+  /**
+   * Initiate the J-PAKE protocol by generating and sending Round 1 data.
+   * @param {Socket} sock - Socket.IO socket instance
+   * @param {JPAKEProtocol} jpakeInstance - J-PAKE protocol instance
+   */
   const startJPAKE = async (sock, jpakeInstance) => {
     try {
       addLog('Generating Round 1 data...', 'info');
@@ -469,6 +321,13 @@ function App() {
     }
   };
 
+  /**
+   * Handle incoming Round 1 data from peer, verify ZKPs, and proceed to Round 2.
+   * Alice initiates Round 2 immediately; Bob waits for Alice's Round 2.
+   * @param {Socket} sock - Socket.IO socket instance
+   * @param {Object} data - Peer's Round 1 data {g1, g2, zkp1, zkp2}
+   * @param {JPAKEProtocol} jpakeInstance - J-PAKE protocol instance
+   */
   const handleRound1 = async (sock, data, jpakeInstance) => {
     const jpakeToUse = jpakeInstance || jpake;
     if (!jpakeToUse) {
@@ -505,6 +364,13 @@ function App() {
     }
   };
 
+  /**
+   * Handle incoming Round 2 data from peer, derive session keys, and initiate key confirmation.
+   * Alice sends KC_1_U first; Bob waits for Alice's KC_1_U.
+   * @param {Socket} sock - Socket.IO socket instance
+   * @param {Object} data - Peer's Round 2 data {A, zkpA}
+   * @param {JPAKEProtocol} jpakeInstance - J-PAKE protocol instance
+   */
   const handleRound2 = async (sock, data, jpakeInstance) => {
     const jpakeToUse = jpakeInstance || jpake;
     if (!jpakeToUse) {
@@ -550,6 +416,10 @@ function App() {
     }
   };
 
+  /**
+   * Encrypt and send a message to the peer using AES-256-GCM.
+   * Validates message size (48KB limit) before encryption.
+   */
   const sendMessage = async () => {
     if (!inputMessage || !jpake || !keyEstablished) {
       console.error('sendMessage prerequisites:', { inputMessage, jpake: !!jpake, keyEstablished });
@@ -591,6 +461,10 @@ function App() {
     setShowLeaveConfirm(true);
   };
 
+  /**
+   * Disconnect from the server and clean up all session state.
+   * Securely clears cryptographic keys from memory.
+   */
   const handleDisconnect = () => {
     setShowLeaveConfirm(false);
 
@@ -847,6 +721,12 @@ function App() {
         visible={showSecurityTooltip}
         serverUrl={serverUrl}
         onClose={() => setShowSecurityTooltip(false)}
+        connected={connected}
+        protocolState={protocolState}
+        roomId={roomId}
+        participants={participants}
+        keyEstablished={keyEstablished}
+        messageCounters={messageCounters}
       />
 
       {/* Leave Confirmation Dialog */}

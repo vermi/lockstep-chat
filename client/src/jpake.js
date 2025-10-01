@@ -1,8 +1,18 @@
 /* global BigInt */
 const _te = new TextEncoder();
 
+/**
+ * Convert a string to UTF-8 encoded Uint8Array.
+ * @param {string} s - The string to encode
+ * @returns {Uint8Array} The UTF-8 encoded bytes
+ */
 export const utf8 = (s) => _te.encode(s);
 
+/**
+ * Concatenate multiple Uint8Array instances into a single Uint8Array.
+ * @param {...Uint8Array} arrs - The arrays to concatenate
+ * @returns {Uint8Array} A new array containing all input arrays concatenated
+ */
 export function concatBytes(...arrs) {
   const total = arrs.reduce((n, a) => n + a.length, 0);
   const out = new Uint8Array(total);
@@ -14,6 +24,13 @@ export function concatBytes(...arrs) {
   return out;
 }
 
+/**
+ * Convert a BigInt to a big-endian byte array of fixed length.
+ * @param {bigint} n - The BigInt to convert
+ * @param {number} len - The desired byte length (will be zero-padded if necessary)
+ * @returns {Uint8Array} The big-endian byte representation
+ * @throws {Error} If the BigInt is too large for the specified length
+ */
 export const bigIntToBytes = (n, len) => {
   let hex = n.toString(16);
   if (hex.length % 2) hex = '0' + hex;
@@ -23,19 +40,49 @@ export const bigIntToBytes = (n, len) => {
   out.set(raw, len - raw.length);
   return out;
 };
+
+/**
+ * Convert a big-endian byte array to a BigInt.
+ * @param {Uint8Array} u8 - The byte array to convert
+ * @returns {bigint} The BigInt representation
+ */
 export const bytesToBigInt = (u8) => { let v = 0n; for (const b of u8) v = (v << 8n) | BigInt(b); return v; };
 
+/**
+ * Securely clear sensitive data from memory.
+ * Note: JavaScript strings are immutable and cannot be securely cleared.
+ * Only Uint8Array data can be reliably zeroed out.
+ * @param {Uint8Array} data - The data to clear
+ */
 const secureClear = (data) => {
-  if (data instanceof Uint8Array) data.fill(0);
-  if (typeof data === 'string') {
-    // Overwrite string by creating a new array and clearing it
-    const encoder = new TextEncoder();
-    const encoded = encoder.encode(data);
-    encoded.fill(0);
+  if (data instanceof Uint8Array) {
+    data.fill(0);
   }
+  // Note: Strings are immutable in JavaScript and cannot be cleared from memory.
+  // Callers should avoid storing sensitive data as strings when possible.
 };
 
+/**
+ * J-PAKE (Password Authenticated Key Exchange by Juggling) Protocol Implementation.
+ * Implements RFC 8236 with additional security features including:
+ * - Zero-knowledge proofs for each round
+ * - Key confirmation using HMAC
+ * - HKDF-based key derivation
+ * - AES-256-GCM authenticated encryption
+ *
+ * Protocol State Machine:
+ *   init -> round1_generated -> round1_processed -> round2_generated ->
+ *   round2_processed -> keys_calculated -> (ready for encryption/decryption)
+ */
 export class JPAKEProtocol {
+  /**
+   * Create a new J-PAKE protocol instance.
+   * @param {Uint8Array} passwordHash - Pre-hashed password (SHA-256)
+   * @param {Uint8Array} contextBytes - Session context binding (sessionId|room|users)
+   * @param {boolean} isAlice - True if this party is Alice (initiator), false if Bob
+   * @param {string} aliceName - Alice's username (for ZKP binding per RFC 8236)
+   * @param {string} bobName - Bob's username (for ZKP binding per RFC 8236)
+   */
   constructor(passwordHash, contextBytes, isAlice, aliceName, bobName) {
     this.passwordHash = new Uint8Array(passwordHash); // Create a copy
     this.contextBytes = contextBytes; // binds sessionId|room|users into ZKPs, AAD, HKDF
@@ -162,6 +209,12 @@ export class JPAKEProtocol {
   }
 
   // ----- Round 1 -----
+  /**
+   * Generate Round 1 values (g^x1, g^x2) with zero-knowledge proofs.
+   * RFC 8236: x1 ∈ [0,q-1], x2 ∈ [1,q-1]
+   * @returns {Promise<Object>} Round 1 data to send to peer: {g1, g2, zkp1, zkp2}
+   * @throws {Error} If not in 'init' state or values not in subgroup
+   */
   async generateRound1() {
     if (this.state !== 'init') throw new Error('Invalid state for round1 generation');
 
@@ -187,6 +240,13 @@ export class JPAKEProtocol {
     return { g1: this.g1.toString(16), g2: this.g2.toString(16), zkp1, zkp2 };
   }
 
+  /**
+   * Process peer's Round 1 data and verify zero-knowledge proofs.
+   * Updates canonical transcript with both parties' Round 1 values.
+   * @param {Object} peerData - Peer's Round 1 data {g1, g2, zkp1, zkp2}
+   * @returns {Promise<boolean>} True if verification successful
+   * @throws {Error} If ZKPs fail or values not in subgroup
+   */
   async processRound1(peerData) {
     if (this.state !== 'round1_generated') throw new Error('Invalid state for round1 processing');
 
@@ -209,7 +269,11 @@ export class JPAKEProtocol {
       throw new Error('R1 ZKP2 fail');
     }
 
-    // --- Canonical R1 transcript: always [Alice’s g1,g2] then [Bob’s g3,g4] ---
+    // --- Canonical R1 transcript: always [Alice's g1,g2] then [Bob's g3,g4] ---
+    // CRITICAL: Both parties must hash the same transcript in the same order.
+    // The transcript is always ordered as Alice's values first, then Bob's values,
+    // regardless of which party received which values first. This ensures both
+    // parties compute identical transcript hashes for HKDF and ZKP challenges.
     const L = this.intLen;
     if (!this._r1_out) throw new Error('Local R1 not generated');
 
@@ -267,11 +331,21 @@ export class JPAKEProtocol {
   }
 
   // ----- Round 2 -----
+  /**
+   * Generate Round 2 value (A or B) with zero-knowledge proof.
+   * Computes combined generator and raises it to x2*s where s is password-derived scalar.
+   * @returns {Promise<Object>} Round 2 data to send to peer: {A, zkpA}
+   * @throws {Error} If not in correct state or combined generator invalid
+   */
   async generateRound2() {
     if (this.state !== 'round1_processed') throw new Error('Invalid state for round2 generation');
     if (!this.g1 || !this.peerG3 || !this.peerG4 || !this.x2) throw new Error('R2 preconditions');
 
-    // Alice: combined = g1*g3*g4; Bob: combined = g1*g2*g3
+    // RFC 8236 §2.3: Calculate combined generator based on role.
+    // Alice computes: combined = (g^x1) * (g^x3) * (g^x4) = g^(x1+x3+x4)
+    // Bob computes:   combined = (g^x1) * (g^x2) * (g^x3) = g^(x1+x2+x3)
+    // These are different generators, which is correct per the protocol.
+    // Alice will compute A = combined^(x2*s), Bob will compute B = combined^(x4*s).
     const combined = this.isAlice ?
       ((this.g1 * this.peerG3 % this.p) * this.peerG4 % this.p) :
       ((this.peerG3 * this.peerG4 % this.p) * this.g1 % this.p);
@@ -297,6 +371,13 @@ export class JPAKEProtocol {
     return { A: AorB.toString(16), zkpA: zkp };
   }
 
+  /**
+   * Process peer's Round 2 data, verify ZKP, and derive session keys.
+   * Calculates shared secret K, derives encryption and MAC keys via HKDF.
+   * @param {Object} peerData - Peer's Round 2 data {A, zkpA}
+   * @returns {Promise<Uint8Array>} The derived encryption key
+   * @throws {Error} If ZKP fails or shared secret not in subgroup
+   */
   async processRound2(peerData) {
     if (this.state !== 'round2_generated') throw new Error('Invalid state for round2 processing');
 
@@ -449,13 +530,27 @@ export class JPAKEProtocol {
   }
 
   // ----- AEAD -----
+  /**
+   * Encrypt a plaintext message using AES-256-GCM.
+   * Uses counter-based nonce with random prefix and binds AAD to context+counter.
+   * @param {string} plaintext - The message to encrypt
+   * @returns {Promise<Object>} Object with {b64: base64-encoded ciphertext, ctr: counter string}
+   * @throws {Error} If no session key has been established
+   */
   async encrypt(plaintext) {
     if (!this.encKey) throw new Error('No session key established');
 
     this.txCtr += 1n;
+    // AAD (Additional Authenticated Data) binds the ciphertext to:
+    // 1. Session context (sessionId, room, participants)
+    // 2. Message counter (prevents reordering/replay attacks)
+    // This ensures the ciphertext can only be decrypted in the correct session
+    // and at the correct position in the message sequence.
     const aad = concatBytes(this.contextBytes, this.encodeCtr(this.txCtr));
 
-    // Use a combination of random and counter-based IV
+    // Use a combination of random and counter-based IV (96 bits total for GCM)
+    // 4 bytes random prefix prevents any theoretical nonce collisions
+    // 8 bytes counter ensures uniqueness within this session
     const iv = new Uint8Array(12);
     crypto.getRandomValues(iv.subarray(0, 4)); // 4 bytes random
     // Set remaining 8 bytes as counter
@@ -476,6 +571,14 @@ export class JPAKEProtocol {
     return { b64: btoa(String.fromCharCode(...combined)), ctr: this.txCtr.toString() };
   }
 
+  /**
+   * Decrypt a ciphertext message using AES-256-GCM.
+   * Verifies counter ordering to prevent replay attacks and checks for IV reuse.
+   * @param {string} ciphertext - Base64-encoded ciphertext (includes IV)
+   * @param {string} ctrStr - Counter value as string (for replay protection)
+   * @returns {Promise<string>} The decrypted plaintext message
+   * @throws {Error} If decryption fails, counter invalid, or IV reused
+   */
   async decrypt(ciphertext, ctrStr) {
     if (!this.encKey) throw new Error('No session key established');
 

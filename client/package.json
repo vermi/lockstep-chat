@@ -14,7 +14,12 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
-    "test": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs",    
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs",
+    "test:unit": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs tests/jpake.test.js",
+    "test:integration": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs tests/integration.test.js",
+    "test:security": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs tests/security.test.js",
+    "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs --watch",
+    "test:coverage": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs --coverage",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {

@@ -249,31 +249,30 @@ Note: Round 2 is ordered deterministically to avoid race conditions. Alice sends
 
 ```
 lockstep-chat/
-├── client/                      # React frontend
+├── client/                         # React frontend
 │   ├── public/
-│   │   ├── index.html          # HTML template
-│   │   └── favicon.ico         # Application icon
+│   │   ├── index.html              # HTML template
+│   │   └── favicon.ico             # Application icon
 │   ├── src/
-│   │   ├── components/         # React components
+│   │   ├── components/             # React components
 │   │   │   └── SecurityTooltip.js  # Security details modal
-│   │   ├── utils/              # Utility modules
-│   │   │   ├── validation.js   # Input validation
-│   │   │   ├── crypto.js       # Cryptographic utilities
-│   │   │   └── time.js         # Time formatting
-│   │   ├── App.js              # Main application component
-│   │   ├── App.css             # Styles with theme support
-│   │   ├── jpake.js            # J-PAKE protocol implementation
-│   │   └── index.js            # React entry point
-│   └── package.json            # Client dependencies
-├── server/                      # Node.js backend
-│   ├── server.js               # WebSocket relay server
-│   └── package.json            # Server dependencies
-├── start.sh                     # Startup script (macOS/Linux)
-├── start.bat                    # Startup script (Windows)
-├── start.js                     # Startup script (Node.js)
-├── README.md                    # This file
-├── LICENSE                      # MIT License
-└── WARP.md                     # Development guidelines
+│   │   ├── utils/                  # Utility modules
+│   │   │   ├── validation.js       # Input validation
+│   │   │   ├── crypto.js           # Cryptographic utilities
+│   │   │   └── time.js             # Time formatting
+│   │   ├── App.js                  # Main application component
+│   │   ├── App.css                 # Styles with theme support
+│   │   ├── jpake.js                # J-PAKE protocol implementation
+│   │   └── index.js                # React entry point
+│   └── package.json                # Client dependencies
+├── server/                         # Node.js backend
+│   ├── server.js                   # WebSocket relay server
+│   └── package.json                # Server dependencies
+├── start.sh                        # Startup script (macOS/Linux)
+├── start.bat                       # Startup script (Windows)
+├── start.js                        # Startup script (Node.js)
+├── README.md                       # This file
+└── LICENSE                         # MIT License
 ```
 
 ## Testing

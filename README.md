@@ -278,54 +278,61 @@ lockstep-chat/
 
 ## Testing
 
-This project ships with a Jest test suite that validates the **math**, **protocol flow**, and **security properties** of the J-PAKE client, including zero-knowledge proofs, transcript/context binding, explicit key confirmation, and AEAD channel behavior.
+This project includes comprehensive test suites validating **cryptographic correctness**, **protocol security**, and **end-to-end integration**. See **[TESTING.md](TESTING.md)** for detailed documentation.
+
+### Test Suites
+
+1. **Unit Tests** (`jpake.test.js`) - Cryptographic primitives, RFC 8236 compliance, state machine
+2. **Integration Tests** (`integration.test.js`) - Full client-server protocol flows over Socket.IO
+3. **Security Tests** (`security.test.js`) - Attack resistance, input validation, authorization
 
 ### Prerequisites
 
-* **Node.js ≥ 18** (for native ESM and WebCrypto).
-* From the repo root, tests are run **inside** the `client/` directory.
+* **Node.js ≥ 18** (for native ESM and WebCrypto)
+* From the repo root, tests are run **inside** the `client/` directory
 
-### Install
+### Quick Start
 
 ```bash
 cd client/
-npm install
+npm install        # Install dependencies
+npm test           # Run all test suites
 ```
 
-### Run all tests
+### Running Specific Test Suites
 
 ```bash
-npm test
+npm run test:unit         # Unit tests only (~5 seconds)
+npm run test:integration  # Integration tests only (~20 seconds)
+npm run test:security     # Security tests only (~15 seconds)
+npm run test:watch        # Watch mode (auto-rerun on changes)
+npm run test:coverage     # Generate coverage report
 ```
 
-This runs Jest in Node/ESM mode with WebCrypto enabled.
+### What's Tested
 
-### Run a single test file
+✅ **Cryptography:** J-PAKE protocol, Schnorr ZKPs, AES-256-GCM, HKDF key derivation
+✅ **Security:** Input validation, replay protection, context binding, attack resistance
+✅ **Integration:** Room management, protocol signaling, encrypted messaging
+✅ **Compliance:** RFC 8236 UserID validation, state machine enforcement
 
-```bash
-npm test -- tests/jpake.test.js
-```
-
-### Watch mode (reruns on file changes)
-
-```bash
-npm test -- --watch
-```
-
-### Project test layout
+### Project Test Layout
 
 ```
 client/
   src/
-    jpake.js                # JPAKEProtocol class (finite-field Group 14 + Schnorr NIZKs)
-    util/bytes.js           # utf8() and concatBytes() helpers (single source of truth)
+    jpake.js                # JPAKEProtocol class (all cryptography)
   tests/
-    jpake.test.js           # end-to-end + negative tests (ESM)
-    helpers.js              # test-only helpers (context + password pre-hash)
-    setup.mjs               # WebCrypto + TextEncoder shim for Node/Jest
-  jest.config.mjs           # Jest config (ESM)
-  package.json              # "type": "module" and test script
+    jpake.test.js           # Unit tests (cryptographic correctness)
+    integration.test.js     # Integration tests (client-server flows)
+    security.test.js        # Security tests (attack scenarios)
+    helpers.js              # Shared test utilities
+    setup.mjs               # WebCrypto shim for Node/Jest
+  jest.config.mjs           # Jest ESM configuration
+  package.json              # Test scripts
 ```
+
+For comprehensive testing documentation, attack scenarios, and debugging tips, see **[TESTING.md](TESTING.md)**.
 
 ## What the tests cover
 

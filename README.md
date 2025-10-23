@@ -310,10 +310,10 @@ npm run test:coverage     # Generate coverage report
 
 ### What's Tested
 
-✅ **Cryptography:** J-PAKE protocol, Schnorr ZKPs, AES-256-GCM, HKDF key derivation
-✅ **Security:** Input validation, replay protection, context binding, attack resistance
-✅ **Integration:** Room management, protocol signaling, encrypted messaging
-✅ **Compliance:** RFC 8236 UserID validation, state machine enforcement
+- **Cryptography:** J-PAKE protocol, Schnorr ZKPs, AES-256-GCM, HKDF key derivation
+- **Security:** Input validation, replay protection, context binding, attack resistance
+- **Integration:** Room management, protocol signaling, encrypted messaging
+- **Compliance:** RFC 8236 UserID validation, state machine enforcement
 
 ### Project Test Layout
 

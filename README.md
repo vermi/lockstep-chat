@@ -310,10 +310,10 @@ npm run test:coverage     # Generate coverage report
 
 ### What's Tested
 
-✅ **Cryptography:** J-PAKE protocol, Schnorr ZKPs, AES-256-GCM, HKDF key derivation
-✅ **Security:** Input validation, replay protection, context binding, attack resistance
-✅ **Integration:** Room management, protocol signaling, encrypted messaging
-✅ **Compliance:** RFC 8236 UserID validation, state machine enforcement
+- **Cryptography:** J-PAKE protocol, Schnorr ZKPs, AES-256-GCM, HKDF key derivation
+- **Security:** Input validation, replay protection, context binding, attack resistance
+- **Integration:** Room management, protocol signaling, encrypted messaging
+- **Compliance:** RFC 8236 UserID validation, state machine enforcement
 
 ### Project Test Layout
 
@@ -335,21 +335,21 @@ For comprehensive testing documentation, attack scenarios, and debugging tips, s
 
 ## What the tests cover
 
-### 1) Group Math & Subgroup Checks
+### Group Math & Subgroup Checks
 
 * Verifies the generator lies in the **order-q subgroup**: $g^q \equiv 1 \pmod p$ and $g \neq 1$.
 * Confirms subgroup membership checks behave as expected.
 
 **Why it matters:** J-PAKE and Schnorr proofs assume a **prime-order subgroup** to avoid cofactor attacks and to make proofs sound.
 
-### 2) Password → Scalar Mapping (HKDF)
+### Password → Scalar Mapping (HKDF)
 
 * Determinism for the **same password + room**.
 * Difference when **room/context** changes.
 
 **Why it matters:** Correctly maps a low-entropy password into a uniform scalar $s \in [1, q-1]$; context binding reduces cross-room reuse risks.
 
-### 3) Round Flows, Proofs, and Key Agreement
+### Round Flows, Proofs, and Key Agreement
 
 * Full **two-round** exchange with Schnorr NIZKs per RFC 8235.
 * Both sides independently derive the **same session key** when passwords match.
@@ -357,14 +357,14 @@ For comprehensive testing documentation, attack scenarios, and debugging tips, s
 
 **Why it matters:** Exercises the exact state machine and ensures active tampering or wrong passwords are detected before data flows.
 
-### 4) Negative Tests: Proofs & Transcript Binding
+### Negative Tests: Proofs & Transcript Binding
 
 * Rejects **tampered proofs** in Round 1 and Round 2.
 * **Context mismatch** causes Round-1 proof verification to fail (challenge binds context/transcript).
 
 **Why it matters:** Validates non-interactive zero-knowledge proofs are actually checked and that transcript/identity binding prevents replay/reflection.
 
-### 5) AEAD Channel Policy
+### AEAD Channel Policy
 
 * **IV uniqueness** (random prefix + counter) and **replay/out-of-order** detection.
 * AAD binds **context + counter**; decrypt fails with wrong AAD/counter.
@@ -372,7 +372,7 @@ For comprehensive testing documentation, attack scenarios, and debugging tips, s
 
 **Why it matters:** Prevents catastrophic AES-GCM nonce reuse and ensures packets can’t be replayed or reordered undetected.
 
-### 6) State Machine Integrity
+### State Machine Integrity
 
 * Disallows **Round-2** generation/processing before Round-1 completes.
 * Rejects out-of-order API calls (e.g., processing peer messages in the wrong phase).

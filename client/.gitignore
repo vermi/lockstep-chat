@@ -21,3 +21,9 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Performance test results
+tests/results/*.json
+tests/results/*.md
+tests/results/playwright-report/
+.playwright/

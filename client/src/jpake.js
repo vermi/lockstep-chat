@@ -631,3 +631,9 @@ export class JPAKEProtocol {
     this.peerRound2 = 0n;
   }
 }
+
+// Expose JPAKEProtocol globally for performance testing
+// This allows Playwright tests to instrument the class methods
+if (typeof window !== 'undefined') {
+  window.JPAKEProtocol = JPAKEProtocol;
+}

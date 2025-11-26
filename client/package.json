@@ -20,6 +20,12 @@
     "test:security": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs tests/security.test.js",
     "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs --watch",
     "test:coverage": "NODE_OPTIONS=--experimental-vm-modules jest --config jest.config.mjs --coverage",
+    "test:perf": "playwright test --config playwright.config.js",
+    "test:perf:chromium": "playwright test --config playwright.config.js --project=chromium",
+    "test:perf:firefox": "playwright test --config playwright.config.js --project=firefox",
+    "test:perf:webkit": "playwright test --config playwright.config.js --project=webkit",
+    "test:perf:mobile": "playwright test --config playwright.config.js --project=mobile-ios --project=mobile-android",
+    "test:perf:headed": "playwright test --config playwright.config.js --headed",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
@@ -40,6 +46,7 @@
   "devDependencies": {
     "@craco/craco": "^7.1.0",
     "@jest/globals": "^30.1.2",
+    "@playwright/test": "^1.56.1",
     "jest": "^27.5.1",
     "path-browserify": "^1.0.1"
   },

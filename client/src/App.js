@@ -231,6 +231,13 @@ function App() {
     newSocket.on('ready_for_protocol', (data) => {
       addLog('Both parties present. Starting J-PAKE protocol...', 'success');
       setProtocolState('ready');
+
+      // Start performance timing (if perfCollector is available for testing)
+      if (window.perfCollector) {
+        window.perfCollector.startTimer('handshake_total');
+        window.perfCollector.resetCounter('exponentiations');
+      }
+
       // Note: isInitiator and peerName data available in data object if needed
       const sortedUsers = (data.participants || [username]).slice().sort();
 
@@ -277,6 +284,12 @@ function App() {
         newSocket.emit('kc2', { tag: tag2 });
         addLog('Session key established!', 'success');
         if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
+
+        // Stop performance timing (Bob's perspective - key confirmation complete)
+        if (window.perfCollector) {
+          window.perfCollector.stopTimer('handshake_total');
+        }
+
         setKeyEstablished(true);
         setProtocolState('complete');
       } catch (err) {
@@ -294,6 +307,12 @@ function App() {
         if (!ok) throw new Error('KC2 tag mismatch - incorrect password?');
         addLog('Key confirmation (KC_1_U) verified. Session established!', 'success');
         if (kcTimeoutRef.current) clearTimeout(kcTimeoutRef.current);
+
+        // Stop performance timing (Alice's perspective - key confirmation complete)
+        if (window.perfCollector) {
+          window.perfCollector.stopTimer('handshake_total');
+        }
+
         setKeyEstablished(true);
         setProtocolState('complete');
       } catch (err) {
